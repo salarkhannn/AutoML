@@ -132,18 +132,116 @@ def main():
                         
                         st.session_state['preprocessing_decisions']['missing_values'][issue['column']] = user_choice
             
+            # --- Outlier Issues ---
+            st.subheader("Outlier Detection Issues")
+            
+            # Let user choose outlier detection method
+            outlier_method = st.radio(
+                "Select outlier detection method:",
+                ["IQR Method", "Z-score Method"],
+                horizontal=True,
+                key="outlier_method"
+            )
+            
+            if outlier_method == "IQR Method":
+                outlier_issues = all_issues.get("outliers_iqr", [])
+                method_desc = "IQR (values beyond Q1-1.5*IQR or Q3+1.5*IQR)"
+            else:
+                outlier_issues = all_issues.get("outliers_zscore", [])
+                method_desc = "Z-score (values beyond ±3 standard deviations)"
+            
+            st.caption(f"Using {method_desc}")
+            
+            if not outlier_issues:
+                st.success("✅ No significant outliers detected!")
+            else:
+                st.warning(f"⚠️ Found outliers in {len(outlier_issues)} column(s)")
+                
+                for issue in outlier_issues:
+                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
+                    severity_icon = severity_color.get(issue["severity"], "⚪")
+                    
+                    with st.expander(f"{severity_icon} {issue['column']} - {issue['outlier_percent']}% outliers ({issue['outlier_count']} values)"):
+                        # Show bounds info
+                        if issue['method'] == 'IQR':
+                            st.write(f"**Bounds:** Lower = {issue['lower_bound']}, Upper = {issue['upper_bound']}")
+                        else:
+                            st.write(f"**Mean:** {issue['mean']}, **Std:** {issue['std']}, **Threshold:** ±{issue['z_threshold']} std")
+                        
+                        st.write(f"**Suggested Fix:** {issue['fix_description']}")
+                        
+                        # User decision for this column
+                        fix_key = f"fix_outlier_{issue['column']}_{issue['method']}"
+                        
+                        options_list = ["No action", "Remove outlier rows", "Cap at bounds"]
+                        
+                        # Find recommended option index
+                        recommended_map = {
+                            "remove": "Remove outlier rows",
+                            "cap": "Cap at bounds"
+                        }
+                        recommended_option = recommended_map.get(issue['suggested_fix'], "No action")
+                        default_idx = options_list.index(recommended_option) if recommended_option in options_list else 0
+                        
+                        user_choice = st.selectbox(
+                            f"Choose action for '{issue['column']}':",
+                            options_list,
+                            index=default_idx,
+                            key=fix_key
+                        )
+                        
+                        # Store user decision
+                        if 'preprocessing_decisions' not in st.session_state:
+                            st.session_state['preprocessing_decisions'] = {}
+                        if 'outliers' not in st.session_state['preprocessing_decisions']:
+                            st.session_state['preprocessing_decisions']['outliers'] = {}
+                        
+                        st.session_state['preprocessing_decisions']['outliers'][issue['column']] = {
+                            "action": user_choice,
+                            "method": issue['method'],
+                            "lower_bound": issue.get('lower_bound'),
+                            "upper_bound": issue.get('upper_bound'),
+                            "mean": issue.get('mean'),
+                            "std": issue.get('std'),
+                            "z_threshold": issue.get('z_threshold')
+                        }
+            
             # Show current decisions summary
+            st.subheader("📋 Current Decisions Summary")
+            
+            has_decisions = False
+            
+            # Missing values decisions
             if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('missing_values'):
-                st.subheader("📋 Current Decisions Summary")
-                decisions_df = pd.DataFrame([
-                    {"Column": col, "Action": action}
+                missing_decisions = [
+                    {"Type": "Missing Values", "Column": col, "Action": action}
                     for col, action in st.session_state['preprocessing_decisions']['missing_values'].items()
                     if action != "No action"
-                ])
-                if not decisions_df.empty:
-                    st.dataframe(decisions_df, use_container_width=True)
-                else:
-                    st.info("No actions selected yet.")
+                ]
+                if missing_decisions:
+                    has_decisions = True
+            else:
+                missing_decisions = []
+            
+            # Outlier decisions
+            if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('outliers'):
+                outlier_decisions = [
+                    {"Type": f"Outliers ({info['method']})", "Column": col, "Action": info['action']}
+                    for col, info in st.session_state['preprocessing_decisions']['outliers'].items()
+                    if info['action'] != "No action"
+                ]
+                if outlier_decisions:
+                    has_decisions = True
+            else:
+                outlier_decisions = []
+            
+            all_decisions = missing_decisions + outlier_decisions
+            
+            if has_decisions and all_decisions:
+                decisions_df = pd.DataFrame(all_decisions)
+                st.dataframe(decisions_df, use_container_width=True)
+            else:
+                st.info("No actions selected yet.")
 
     elif options == "Modeling":
         st.write("Modeling module coming soon...")

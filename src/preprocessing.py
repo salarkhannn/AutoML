@@ -44,6 +44,114 @@ def detect_missing_values(df):
     return issues
 
 
+def detect_outliers_iqr(df):
+    """
+    Detects outliers using the IQR (Interquartile Range) method for numerical columns.
+    
+    Returns:
+        list: List of dictionaries containing outlier issue details for each column.
+              Each dict has: column, outlier_count, outlier_percent, bounds, suggested_fix
+    """
+    issues = []
+    numerical_cols = df.select_dtypes(include=[np.number]).columns
+    
+    for col in numerical_cols:
+        # Skip columns with all NaN values
+        if df[col].dropna().empty:
+            continue
+            
+        Q1 = df[col].quantile(0.25)
+        Q3 = df[col].quantile(0.75)
+        IQR = Q3 - Q1
+        
+        lower_bound = Q1 - 1.5 * IQR
+        upper_bound = Q3 + 1.5 * IQR
+        
+        outlier_mask = (df[col] < lower_bound) | (df[col] > upper_bound)
+        outlier_count = outlier_mask.sum()
+        
+        if outlier_count > 0:
+            outlier_percent = (outlier_count / len(df)) * 100
+            
+            # Suggest fix based on outlier percentage
+            if outlier_percent > 10:
+                suggested_fix = "cap"
+                fix_description = "Cap outliers at bounds (recommended for high outlier %)"
+            else:
+                suggested_fix = "remove"
+                fix_description = "Remove outlier rows (recommended for low outlier %)"
+            
+            issues.append({
+                "type": "outliers",
+                "column": col,
+                "method": "IQR",
+                "outlier_count": int(outlier_count),
+                "outlier_percent": round(outlier_percent, 2),
+                "lower_bound": round(float(lower_bound), 4),
+                "upper_bound": round(float(upper_bound), 4),
+                "suggested_fix": suggested_fix,
+                "fix_description": fix_description,
+                "severity": "high" if outlier_percent > 15 else "medium" if outlier_percent > 5 else "low"
+            })
+    
+    return issues
+
+
+def detect_outliers_zscore(df, threshold=3):
+    """
+    Detects outliers using the Z-score method for numerical columns.
+    
+    Args:
+        df: DataFrame to analyze
+        threshold: Z-score threshold (default 3 = 3 standard deviations)
+    
+    Returns:
+        list: List of dictionaries containing outlier issue details for each column.
+    """
+    issues = []
+    numerical_cols = df.select_dtypes(include=[np.number]).columns
+    
+    for col in numerical_cols:
+        # Skip columns with all NaN values or zero std
+        col_data = df[col].dropna()
+        if col_data.empty or col_data.std() == 0:
+            continue
+        
+        mean = col_data.mean()
+        std = col_data.std()
+        
+        z_scores = np.abs((df[col] - mean) / std)
+        outlier_mask = z_scores > threshold
+        outlier_count = outlier_mask.sum()
+        
+        if outlier_count > 0:
+            outlier_percent = (outlier_count / len(df)) * 100
+            
+            # Suggest fix based on outlier percentage
+            if outlier_percent > 10:
+                suggested_fix = "cap"
+                fix_description = "Cap outliers at ±3 std (recommended for high outlier %)"
+            else:
+                suggested_fix = "remove"
+                fix_description = "Remove outlier rows (recommended for low outlier %)"
+            
+            issues.append({
+                "type": "outliers",
+                "column": col,
+                "method": "Z-score",
+                "outlier_count": int(outlier_count),
+                "outlier_percent": round(outlier_percent, 2),
+                "z_threshold": threshold,
+                "mean": round(float(mean), 4),
+                "std": round(float(std), 4),
+                "suggested_fix": suggested_fix,
+                "fix_description": fix_description,
+                "severity": "high" if outlier_percent > 15 else "medium" if outlier_percent > 5 else "low"
+            })
+    
+    return issues
+
+
 def detect_issues(df):
     """
     Flags potential data quality issues.
@@ -53,6 +161,8 @@ def detect_issues(df):
     """
     issues = {
         "missing_values": detect_missing_values(df),
+        "outliers_iqr": detect_outliers_iqr(df),
+        "outliers_zscore": detect_outliers_zscore(df),
     }
     return issues
 
