@@ -272,6 +272,59 @@ def main():
                             "majority_class": imbalance_issue['majority_class']
                         }
             
+            # --- High Cardinality Issues ---
+            st.subheader("High Cardinality Categorical Features")
+            
+            cardinality_issues = all_issues.get("high_cardinality", [])
+            
+            if not cardinality_issues:
+                st.success("✅ No high cardinality categorical features detected!")
+            else:
+                st.warning(f"⚠️ Found {len(cardinality_issues)} column(s) with high cardinality")
+                st.caption("High cardinality can cause issues with one-hot encoding (creates too many features)")
+                
+                for issue in cardinality_issues:
+                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
+                    severity_icon = severity_color.get(issue["severity"], "⚪")
+                    
+                    with st.expander(f"{severity_icon} {issue['column']} - {issue['n_unique']} unique values ({issue['cardinality_ratio']:.1%} of rows)"):
+                        st.write(f"**Unique Values:** {issue['n_unique']} out of {issue['n_rows']} rows")
+                        
+                        # Show top values
+                        st.write("**Top 5 Values:**")
+                        top_vals_df = pd.DataFrame([
+                            {"Value": k, "Count": v} for k, v in issue['top_values'].items()
+                        ])
+                        st.dataframe(top_vals_df, use_container_width=True)
+                        
+                        st.write(f"**Suggested Fix:** {issue['fix_description']}")
+                        
+                        # User decision
+                        fix_key = f"fix_cardinality_{issue['column']}"
+                        options_list = ["No action", "Use ordinal encoding", "Use one-hot encoding anyway", "Drop column"]
+                        
+                        recommended_map = {
+                            "ordinal_encode": "Use ordinal encoding",
+                            "drop_column": "Drop column"
+                        }
+                        recommended_option = recommended_map.get(issue['suggested_fix'], "No action")
+                        default_idx = options_list.index(recommended_option) if recommended_option in options_list else 0
+                        
+                        user_choice = st.selectbox(
+                            f"Choose action for '{issue['column']}':",
+                            options_list,
+                            index=default_idx,
+                            key=fix_key
+                        )
+                        
+                        # Store user decision
+                        if 'preprocessing_decisions' not in st.session_state:
+                            st.session_state['preprocessing_decisions'] = {}
+                        if 'high_cardinality' not in st.session_state['preprocessing_decisions']:
+                            st.session_state['preprocessing_decisions']['high_cardinality'] = {}
+                        
+                        st.session_state['preprocessing_decisions']['high_cardinality'][issue['column']] = user_choice
+            
             # Show current decisions summary
             st.subheader("📋 Current Decisions Summary")
             
@@ -312,7 +365,19 @@ def main():
             else:
                 imbalance_decisions = []
             
-            all_decisions = missing_decisions + outlier_decisions + imbalance_decisions
+            # High cardinality decisions
+            if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('high_cardinality'):
+                cardinality_decisions = [
+                    {"Type": "High Cardinality", "Column": col, "Action": action}
+                    for col, action in st.session_state['preprocessing_decisions']['high_cardinality'].items()
+                    if action != "No action"
+                ]
+                if cardinality_decisions:
+                    has_decisions = True
+            else:
+                cardinality_decisions = []
+            
+            all_decisions = missing_decisions + outlier_decisions + imbalance_decisions + cardinality_decisions
             
             if has_decisions and all_decisions:
                 decisions_df = pd.DataFrame(all_decisions)

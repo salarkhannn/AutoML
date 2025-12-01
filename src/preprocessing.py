@@ -219,6 +219,72 @@ def detect_class_imbalance(df, target_col, imbalance_threshold=0.2):
     return None
 
 
+def detect_high_cardinality(df, target_col=None, cardinality_threshold=20, cardinality_ratio_threshold=0.5):
+    """
+    Detects categorical columns with high cardinality (too many unique values).
+    High cardinality can cause issues with one-hot encoding (too many features).
+    
+    Args:
+        df: DataFrame to analyze
+        target_col: Target column to exclude from analysis
+        cardinality_threshold: Absolute number of unique values to flag (default 20)
+        cardinality_ratio_threshold: Ratio of unique values to total rows (default 0.5 = 50%)
+    
+    Returns:
+        list: List of dictionaries containing high cardinality issue details.
+    """
+    issues = []
+    categorical_cols = df.select_dtypes(include=['object', 'category']).columns
+    
+    for col in categorical_cols:
+        # Skip target column
+        if col == target_col:
+            continue
+        
+        n_unique = df[col].nunique()
+        n_rows = len(df)
+        cardinality_ratio = n_unique / n_rows
+        
+        # Flag if exceeds absolute threshold OR ratio threshold
+        is_high_cardinality = n_unique > cardinality_threshold or cardinality_ratio > cardinality_ratio_threshold
+        
+        if is_high_cardinality:
+            # Get top values for context
+            top_values = df[col].value_counts().head(5).to_dict()
+            
+            # Determine severity and suggestion
+            if cardinality_ratio > 0.9:  # Nearly unique (like IDs)
+                severity = "high"
+                suggested_fix = "drop_column"
+                fix_description = "Drop column (appears to be an ID or unique identifier)"
+            elif n_unique > 50:
+                severity = "high"
+                suggested_fix = "ordinal_encode"
+                fix_description = "Use ordinal encoding or consider dropping"
+            elif n_unique > 20:
+                severity = "medium"
+                suggested_fix = "ordinal_encode"
+                fix_description = "Use ordinal encoding instead of one-hot"
+            else:
+                severity = "low"
+                suggested_fix = "ordinal_encode"
+                fix_description = "Consider ordinal encoding to reduce features"
+            
+            issues.append({
+                "type": "high_cardinality",
+                "column": col,
+                "n_unique": int(n_unique),
+                "n_rows": int(n_rows),
+                "cardinality_ratio": round(cardinality_ratio, 4),
+                "top_values": {str(k): int(v) for k, v in top_values.items()},
+                "suggested_fix": suggested_fix,
+                "fix_description": fix_description,
+                "severity": severity
+            })
+    
+    return issues
+
+
 def detect_issues(df, target_col=None):
     """
     Flags potential data quality issues.
@@ -235,6 +301,7 @@ def detect_issues(df, target_col=None):
         "outliers_iqr": detect_outliers_iqr(df),
         "outliers_zscore": detect_outliers_zscore(df),
         "class_imbalance": detect_class_imbalance(df, target_col) if target_col else None,
+        "high_cardinality": detect_high_cardinality(df, target_col),
     }
     return issues
 
