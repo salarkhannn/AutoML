@@ -78,11 +78,16 @@ def main():
             st.warning("Please upload a dataset first in the 'Upload & Info' section.")
         else:
             df = st.session_state['df']
+            target_col = st.session_state.get('target_col', None)
             
             st.header("🔍 Issue Detection & Data Quality")
             
-            # Detect all issues
-            all_issues = detect_issues(df)
+            # Check if target column is selected
+            if not target_col:
+                st.warning("⚠️ Please select a target column in the 'Upload & Info' section for complete issue detection.")
+            
+            # Detect all issues (pass target_col for class imbalance detection)
+            all_issues = detect_issues(df, target_col)
             
             # --- Missing Values Issues ---
             st.subheader("Missing Values Issues")
@@ -206,6 +211,67 @@ def main():
                             "z_threshold": issue.get('z_threshold')
                         }
             
+            # --- Class Imbalance Issues ---
+            st.subheader("Class Imbalance Detection")
+            
+            if not target_col:
+                st.info("ℹ️ Select a target column in 'Upload & Info' to check for class imbalance.")
+            else:
+                imbalance_issue = all_issues.get("class_imbalance", None)
+                
+                if imbalance_issue is None:
+                    st.success(f"✅ No significant class imbalance detected in '{target_col}'!")
+                else:
+                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
+                    severity_icon = severity_color.get(imbalance_issue["severity"], "⚪")
+                    
+                    st.warning(f"⚠️ Class imbalance detected in target column '{target_col}'")
+                    
+                    with st.expander(f"{severity_icon} Imbalance Ratio: {imbalance_issue['imbalance_ratio']:.2%} (minority/majority)"):
+                        # Show class distribution
+                        st.write("**Class Distribution:**")
+                        dist_data = []
+                        for cls, info in imbalance_issue['class_distribution'].items():
+                            dist_data.append({
+                                "Class": cls,
+                                "Count": info['count'],
+                                "Percentage": f"{info['percent']}%"
+                            })
+                        st.dataframe(pd.DataFrame(dist_data), use_container_width=True)
+                        
+                        st.write(f"**Minority Class:** {imbalance_issue['minority_class']} ({imbalance_issue['minority_count']} samples)")
+                        st.write(f"**Majority Class:** {imbalance_issue['majority_class']} ({imbalance_issue['majority_count']} samples)")
+                        st.write(f"**Suggested Fix:** {imbalance_issue['fix_description']}")
+                        
+                        # User decision
+                        fix_key = "fix_class_imbalance"
+                        options_list = ["No action", "Use class weights", "Apply SMOTE oversampling", "Apply random undersampling"]
+                        
+                        recommended_map = {
+                            "class_weight": "Use class weights",
+                            "smote": "Apply SMOTE oversampling"
+                        }
+                        recommended_option = recommended_map.get(imbalance_issue['suggested_fix'], "No action")
+                        default_idx = options_list.index(recommended_option) if recommended_option in options_list else 0
+                        
+                        user_choice = st.selectbox(
+                            "Choose action for class imbalance:",
+                            options_list,
+                            index=default_idx,
+                            key=fix_key
+                        )
+                        
+                        # Store user decision
+                        if 'preprocessing_decisions' not in st.session_state:
+                            st.session_state['preprocessing_decisions'] = {}
+                        
+                        st.session_state['preprocessing_decisions']['class_imbalance'] = {
+                            "action": user_choice,
+                            "imbalance_ratio": imbalance_issue['imbalance_ratio'],
+                            "minority_class": imbalance_issue['minority_class'],
+                            "majority_class": imbalance_issue['majority_class']
+                        }
+            
             # Show current decisions summary
             st.subheader("📋 Current Decisions Summary")
             
@@ -235,7 +301,18 @@ def main():
             else:
                 outlier_decisions = []
             
-            all_decisions = missing_decisions + outlier_decisions
+            # Class imbalance decisions
+            if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('class_imbalance'):
+                imbalance_info = st.session_state['preprocessing_decisions']['class_imbalance']
+                if imbalance_info['action'] != "No action":
+                    imbalance_decisions = [{"Type": "Class Imbalance", "Column": target_col or "Target", "Action": imbalance_info['action']}]
+                    has_decisions = True
+                else:
+                    imbalance_decisions = []
+            else:
+                imbalance_decisions = []
+            
+            all_decisions = missing_decisions + outlier_decisions + imbalance_decisions
             
             if has_decisions and all_decisions:
                 decisions_df = pd.DataFrame(all_decisions)

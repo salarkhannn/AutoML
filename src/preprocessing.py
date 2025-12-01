@@ -152,9 +152,80 @@ def detect_outliers_zscore(df, threshold=3):
     return issues
 
 
-def detect_issues(df):
+def detect_class_imbalance(df, target_col, imbalance_threshold=0.2):
+    """
+    Detects class imbalance in the target column for classification tasks.
+    
+    Args:
+        df: DataFrame to analyze
+        target_col: Name of the target column
+        imbalance_threshold: Minimum ratio of minority to majority class to consider balanced (default 0.2 = 20%)
+    
+    Returns:
+        dict or None: Issue details if imbalance detected, None otherwise.
+    """
+    if target_col not in df.columns:
+        return None
+    
+    class_counts = df[target_col].value_counts()
+    total_samples = len(df)
+    n_classes = len(class_counts)
+    
+    if n_classes < 2:
+        return None
+    
+    # Calculate imbalance ratio (minority / majority)
+    min_class_count = class_counts.min()
+    max_class_count = class_counts.max()
+    imbalance_ratio = min_class_count / max_class_count
+    
+    # Calculate the class distribution
+    class_distribution = {str(cls): {"count": int(count), "percent": round((count / total_samples) * 100, 2)} 
+                          for cls, count in class_counts.items()}
+    
+    minority_class = class_counts.idxmin()
+    majority_class = class_counts.idxmax()
+    
+    if imbalance_ratio < imbalance_threshold:
+        # Determine severity
+        if imbalance_ratio < 0.05:
+            severity = "high"
+            suggested_fix = "smote"
+            fix_description = "Apply SMOTE oversampling (recommended for severe imbalance)"
+        elif imbalance_ratio < 0.1:
+            severity = "medium"
+            suggested_fix = "class_weight"
+            fix_description = "Use class weights during training (recommended)"
+        else:
+            severity = "low"
+            suggested_fix = "class_weight"
+            fix_description = "Consider using class weights or stratified sampling"
+        
+        return {
+            "type": "class_imbalance",
+            "column": target_col,
+            "n_classes": n_classes,
+            "imbalance_ratio": round(imbalance_ratio, 4),
+            "minority_class": str(minority_class),
+            "minority_count": int(min_class_count),
+            "majority_class": str(majority_class),
+            "majority_count": int(max_class_count),
+            "class_distribution": class_distribution,
+            "suggested_fix": suggested_fix,
+            "fix_description": fix_description,
+            "severity": severity
+        }
+    
+    return None
+
+
+def detect_issues(df, target_col=None):
     """
     Flags potential data quality issues.
+    
+    Args:
+        df: DataFrame to analyze
+        target_col: Name of the target column for classification (optional)
     
     Returns:
         dict: Dictionary containing all detected issues categorized by type.
@@ -163,6 +234,7 @@ def detect_issues(df):
         "missing_values": detect_missing_values(df),
         "outliers_iqr": detect_outliers_iqr(df),
         "outliers_zscore": detect_outliers_zscore(df),
+        "class_imbalance": detect_class_imbalance(df, target_col) if target_col else None,
     }
     return issues
 
