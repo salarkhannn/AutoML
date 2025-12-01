@@ -285,6 +285,64 @@ def detect_high_cardinality(df, target_col=None, cardinality_threshold=20, cardi
     return issues
 
 
+def detect_constant_features(df, target_col=None, near_constant_threshold=0.95):
+    """
+    Detects constant or near-constant features that provide no predictive value.
+    
+    Args:
+        df: DataFrame to analyze
+        target_col: Target column to exclude from analysis
+        near_constant_threshold: Threshold for dominant value percentage (default 0.95 = 95%)
+    
+    Returns:
+        list: List of dictionaries containing constant/near-constant feature details.
+    """
+    issues = []
+    
+    for col in df.columns:
+        # Skip target column
+        if col == target_col:
+            continue
+        
+        n_unique = df[col].nunique(dropna=True)
+        n_rows = len(df)
+        
+        # Check for constant feature (only 1 unique value)
+        if n_unique <= 1:
+            constant_value = df[col].dropna().iloc[0] if not df[col].dropna().empty else "N/A"
+            issues.append({
+                "type": "constant_feature",
+                "column": col,
+                "is_constant": True,
+                "n_unique": int(n_unique),
+                "constant_value": str(constant_value),
+                "dominant_percent": 100.0,
+                "suggested_fix": "drop_column",
+                "fix_description": "Drop column (constant - provides no information)",
+                "severity": "high"
+            })
+        else:
+            # Check for near-constant feature
+            value_counts = df[col].value_counts(normalize=True)
+            most_common_value = value_counts.index[0]
+            dominant_percent = value_counts.iloc[0]
+            
+            if dominant_percent >= near_constant_threshold:
+                issues.append({
+                    "type": "constant_feature",
+                    "column": col,
+                    "is_constant": False,
+                    "n_unique": int(n_unique),
+                    "dominant_value": str(most_common_value),
+                    "dominant_percent": round(dominant_percent * 100, 2),
+                    "suggested_fix": "drop_column",
+                    "fix_description": f"Consider dropping (near-constant, {dominant_percent:.1%} same value)",
+                    "severity": "medium" if dominant_percent >= 0.99 else "low"
+                })
+    
+    return issues
+
+
 def detect_issues(df, target_col=None):
     """
     Flags potential data quality issues.
@@ -302,6 +360,7 @@ def detect_issues(df, target_col=None):
         "outliers_zscore": detect_outliers_zscore(df),
         "class_imbalance": detect_class_imbalance(df, target_col) if target_col else None,
         "high_cardinality": detect_high_cardinality(df, target_col),
+        "constant_features": detect_constant_features(df, target_col),
     }
     return issues
 

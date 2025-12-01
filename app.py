@@ -325,6 +325,59 @@ def main():
                         
                         st.session_state['preprocessing_decisions']['high_cardinality'][issue['column']] = user_choice
             
+            # --- Constant/Near-Constant Features ---
+            st.subheader("Constant or Near-Constant Features")
+            
+            constant_issues = all_issues.get("constant_features", [])
+            
+            if not constant_issues:
+                st.success("✅ No constant or near-constant features detected!")
+            else:
+                st.warning(f"⚠️ Found {len(constant_issues)} column(s) with constant or near-constant values")
+                st.caption("These features provide little to no predictive value")
+                
+                for issue in constant_issues:
+                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
+                    severity_icon = severity_color.get(issue["severity"], "⚪")
+                    
+                    if issue['is_constant']:
+                        title = f"{severity_icon} {issue['column']} - CONSTANT (value: {issue['constant_value']})"
+                    else:
+                        title = f"{severity_icon} {issue['column']} - {issue['dominant_percent']}% same value"
+                    
+                    with st.expander(title):
+                        if issue['is_constant']:
+                            st.write(f"**Constant Value:** {issue['constant_value']}")
+                            st.write("This column has only one unique value and provides no information.")
+                        else:
+                            st.write(f"**Dominant Value:** {issue['dominant_value']}")
+                            st.write(f"**Dominant Percentage:** {issue['dominant_percent']}%")
+                            st.write(f"**Unique Values:** {issue['n_unique']}")
+                        
+                        st.write(f"**Suggested Fix:** {issue['fix_description']}")
+                        
+                        # User decision
+                        fix_key = f"fix_constant_{issue['column']}"
+                        options_list = ["No action", "Drop column", "Keep column"]
+                        
+                        # Default to drop for constant, no action for near-constant
+                        default_idx = 1 if issue['is_constant'] else 0
+                        
+                        user_choice = st.selectbox(
+                            f"Choose action for '{issue['column']}':",
+                            options_list,
+                            index=default_idx,
+                            key=fix_key
+                        )
+                        
+                        # Store user decision
+                        if 'preprocessing_decisions' not in st.session_state:
+                            st.session_state['preprocessing_decisions'] = {}
+                        if 'constant_features' not in st.session_state['preprocessing_decisions']:
+                            st.session_state['preprocessing_decisions']['constant_features'] = {}
+                        
+                        st.session_state['preprocessing_decisions']['constant_features'][issue['column']] = user_choice
+            
             # Show current decisions summary
             st.subheader("📋 Current Decisions Summary")
             
@@ -377,7 +430,19 @@ def main():
             else:
                 cardinality_decisions = []
             
-            all_decisions = missing_decisions + outlier_decisions + imbalance_decisions + cardinality_decisions
+            # Constant feature decisions
+            if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('constant_features'):
+                constant_decisions = [
+                    {"Type": "Constant Feature", "Column": col, "Action": action}
+                    for col, action in st.session_state['preprocessing_decisions']['constant_features'].items()
+                    if action != "No action"
+                ]
+                if constant_decisions:
+                    has_decisions = True
+            else:
+                constant_decisions = []
+            
+            all_decisions = missing_decisions + outlier_decisions + imbalance_decisions + cardinality_decisions + constant_decisions
             
             if has_decisions and all_decisions:
                 decisions_df = pd.DataFrame(all_decisions)
