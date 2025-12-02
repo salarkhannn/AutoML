@@ -167,11 +167,27 @@ def evaluate_model(model, X_test, y_test, model_name="Model"):
         # Handle binary and multiclass
         n_classes = len(np.unique(y_test))
         if n_classes == 2:
-            roc_auc = roc_auc_score(y_test, y_prob[:, 1])
-            fpr, tpr, thresholds = roc_curve(y_test, y_prob[:, 1])
+            try:
+                # Encode string labels to numeric for ROC-AUC calculation
+                from sklearn.preprocessing import LabelEncoder
+                le = LabelEncoder()
+                y_test_encoded = le.fit_transform(y_test)
+                roc_auc = roc_auc_score(y_test_encoded, y_prob[:, 1])
+                fpr, tpr, thresholds = roc_curve(y_test_encoded, y_prob[:, 1])
+            except Exception as e:
+                # If encoding fails, try direct calculation (for numeric labels)
+                try:
+                    roc_auc = roc_auc_score(y_test, y_prob[:, 1])
+                    fpr, tpr, thresholds = roc_curve(y_test, y_prob[:, 1])
+                except:
+                    roc_auc = None
         else:
             try:
-                roc_auc = roc_auc_score(y_test, y_prob, multi_class="ovr", average="weighted")
+                # Encode string labels for multiclass
+                from sklearn.preprocessing import LabelEncoder
+                le = LabelEncoder()
+                y_test_encoded = le.fit_transform(y_test)
+                roc_auc = roc_auc_score(y_test_encoded, y_prob, multi_class="ovr", average="weighted")
             except:
                 roc_auc = None
     
