@@ -41,13 +41,23 @@ class OneRClassifier(BaseEstimator, ClassifierMixin):
     
     def _discretize(self, X, feature_idx):
         """Discretize continuous feature into bins."""
-        feature = X[:, feature_idx]
-        if len(np.unique(feature)) > self.n_bins:
+        feature = X[:, feature_idx].astype(float)  # Convert to float for np.isnan
+        
+        # Handle NaN values safely
+        try:
+            nan_mask = np.isnan(feature)
+            valid_feature = feature[~nan_mask]
+        except (TypeError, ValueError):
+            # If isnan fails (e.g., for boolean), treat as no NaNs
+            valid_feature = feature
+            nan_mask = np.zeros(len(feature), dtype=bool)
+        
+        if len(np.unique(valid_feature)) > self.n_bins:
             # Continuous feature - discretize
-            bins = np.percentile(feature[~np.isnan(feature)], 
-                                np.linspace(0, 100, self.n_bins + 1))
+            bins = np.percentile(valid_feature, np.linspace(0, 100, self.n_bins + 1))
             bins = np.unique(bins)  # Remove duplicates
-            return np.digitize(feature, bins[1:-1])
+            result = np.digitize(feature, bins[1:-1])
+            return result
         return feature
     
     def fit(self, X, y):
@@ -61,6 +71,10 @@ class OneRClassifier(BaseEstimator, ClassifierMixin):
             X = X.values
         else:
             self.feature_names_ = [f"feature_{i}" for i in range(X.shape[1])]
+        
+        # Convert y to numpy array if needed
+        if hasattr(y, 'values'):
+            y = y.values
         
         self.classes_ = np.unique(y)
         self.default_class_ = pd.Series(y).mode().iloc[0]
@@ -80,8 +94,13 @@ class OneRClassifier(BaseEstimator, ClassifierMixin):
             errors = 0
             
             for value in np.unique(feature_values):
-                if np.isnan(value):
-                    continue
+                # Skip NaN values safely
+                try:
+                    if np.isnan(value):
+                        continue
+                except (TypeError, ValueError):
+                    pass  # Not a float type, can't be NaN
+                    
                 mask = feature_values == value
                 if mask.sum() == 0:
                     continue
@@ -114,7 +133,14 @@ class OneRClassifier(BaseEstimator, ClassifierMixin):
         
         predictions = []
         for value in feature_values:
-            if np.isnan(value) or value not in self.rules_:
+            # Check for NaN safely
+            is_nan = False
+            try:
+                is_nan = np.isnan(value)
+            except (TypeError, ValueError):
+                pass
+            
+            if is_nan or value not in self.rules_:
                 predictions.append(self.default_class_)
             else:
                 predictions.append(self.rules_[value])
@@ -453,7 +479,7 @@ def train_all_models(X_train, y_train, X_test, y_test,
     for model_name, model in models.items():
         try:
             # Train model (with or without HPO)
-            if use_hyperparameter_tuning and model_name != "Baseline":
+            if use_hyperparameter_tuning and model_name not in ["Baseline (Majority)", "OneR (Rule-Based)"]:
                 train_result = train_with_hyperparameter_tuning(
                     model_name=model_name,
                     model=model,
@@ -499,8 +525,11 @@ def train_all_models(X_train, y_train, X_test, y_test,
                 "recall": 0,
                 "f1_score": 0,
                 "roc_auc": None,
+                "confusion_matrix": None,
                 "training_time": 0,
-                "tuning_performed": False
+                "tuning_performed": False,
+                "fpr": None,
+                "tpr": None
             }
     
     return results
