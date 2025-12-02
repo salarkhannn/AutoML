@@ -111,6 +111,33 @@ def main():
             st.header("Exploratory Data Analysis")
             df = st.session_state['df']
             
+            # Build EDA summary for report
+            eda_summary = {
+                'missing_values': {},
+                'outliers': {}
+            }
+            
+            # Collect missing values info
+            missing = df.isnull().sum()
+            for col in missing[missing > 0].index:
+                eda_summary['missing_values'][col] = {
+                    'count': int(missing[col]),
+                    'percentage': round(missing[col] / len(df) * 100, 2)
+                }
+            
+            # Collect outliers info (IQR method)
+            numerical_cols = df.select_dtypes(include=['number']).columns
+            for col in numerical_cols:
+                Q1 = df[col].quantile(0.25)
+                Q3 = df[col].quantile(0.75)
+                IQR = Q3 - Q1
+                outliers = ((df[col] < Q1 - 1.5 * IQR) | (df[col] > Q3 + 1.5 * IQR)).sum()
+                if outliers > 0:
+                    eda_summary['outliers'][col] = int(outliers)
+            
+            # Store EDA summary in session state
+            st.session_state['eda_summary'] = eda_summary
+            
             tab1, tab2, tab3, tab4 = st.tabs(["Missing Values", "Outliers", "Correlation", "Visualizations"])
             
             with tab1:
@@ -146,6 +173,16 @@ def main():
             
             # Detect all issues (pass target_col for class imbalance detection)
             all_issues = detect_issues(df, target_col)
+            
+            # Store all issues in session state for report generation
+            # Flatten all issues into a single list
+            all_issues_list = []
+            for issue_type, issues in all_issues.items():
+                if isinstance(issues, list):
+                    all_issues_list.extend(issues)
+                elif issues is not None:  # Single issue like class_imbalance
+                    all_issues_list.append(issues)
+            st.session_state['issues_detected'] = all_issues_list
             
             # --- Missing Values Issues ---
             st.subheader("Missing Values Issues")
