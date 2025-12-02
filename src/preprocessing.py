@@ -554,16 +554,40 @@ def train_test_split_data(df, target_col, test_size=0.2, random_state=42):
         X_train, X_test, y_train, y_test: Split data
     """
     from sklearn.model_selection import train_test_split
+    from sklearn.preprocessing import LabelEncoder
     
     if target_col not in df.columns:
         raise ValueError(f"Target column '{target_col}' not found in DataFrame")
     
     X = df.drop(columns=[target_col])
-    y = df[target_col]
+    y = df[target_col].copy()
     
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=test_size, random_state=random_state, stratify=y
-    )
+    # Encode target if it's categorical/string
+    label_encoder = None
+    if y.dtype == 'object' or str(y.dtype) == 'category':
+        label_encoder = LabelEncoder()
+        y = pd.Series(label_encoder.fit_transform(y), index=y.index)
+    
+    # Check if we have at least 2 classes
+    n_classes = y.nunique()
+    if n_classes < 2:
+        raise ValueError(f"Target column '{target_col}' has only {n_classes} class(es). "
+                        f"Need at least 2 classes for classification.")
+    
+    # Check minimum samples per class for stratification
+    class_counts = y.value_counts()
+    min_class_samples = class_counts.min()
+    
+    # Use stratify only if minimum class has at least 2 samples
+    if min_class_samples >= 2:
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=test_size, random_state=random_state, stratify=y
+        )
+    else:
+        # Can't stratify with only 1 sample in a class
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=test_size, random_state=random_state
+        )
     
     return X_train, X_test, y_train, y_test
 

@@ -140,17 +140,17 @@ def train_with_hyperparameter_tuning(model_name, model, X_train, y_train,
     cv_strategy = StratifiedKFold(n_splits=actual_cv, shuffle=True, random_state=42)
     
     try:
-        # Perform hyperparameter search
+        # Perform hyperparameter search with n_jobs=1 to avoid parallel issues
         if search_type == "grid":
             search = GridSearchCV(
                 model, param_grid, cv=cv_strategy, scoring=scoring, 
-                n_jobs=-1, return_train_score=True, error_score='raise'
+                n_jobs=1, return_train_score=True, error_score=0
             )
         else:
             search = RandomizedSearchCV(
-                model, param_grid, n_iter=n_iter, cv=cv_strategy, 
-                scoring=scoring, n_jobs=-1, random_state=42,
-                return_train_score=True, error_score='raise'
+                model, param_grid, n_iter=min(n_iter, 10), cv=cv_strategy, 
+                scoring=scoring, n_jobs=1, random_state=42,
+                return_train_score=True, error_score=0
             )
         
         search.fit(X_train, y_train)
@@ -282,6 +282,23 @@ def train_all_models(X_train, y_train, X_test, y_test,
     Returns:
         dict: Results for all models including metrics and trained models
     """
+    # Check if we have at least 2 classes in training data
+    unique_train_classes = np.unique(y_train)
+    if len(unique_train_classes) < 2:
+        raise ValueError(f"Training data contains only {len(unique_train_classes)} class(es). "
+                        f"Need at least 2 classes for classification. "
+                        f"Classes found: {unique_train_classes.tolist()}")
+    
+    # Check class distribution
+    unique_classes, class_counts = np.unique(y_train, return_counts=True)
+    min_class_count = class_counts.min()
+    
+    # Adjust CV folds based on minimum class count
+    actual_cv = min(cv, min_class_count)
+    if actual_cv < 2:
+        actual_cv = 2  # Minimum 2 folds
+        use_hyperparameter_tuning = False  # Disable HPO if not enough samples
+    
     models = get_models()
     param_grids = get_hyperparameter_grids()
     
@@ -298,42 +315,57 @@ def train_all_models(X_train, y_train, X_test, y_test,
     results = {}
     
     for model_name, model in models.items():
-        # Train model (with or without HPO)
-        if use_hyperparameter_tuning and model_name != "Baseline":
-            train_result = train_with_hyperparameter_tuning(
-                model_name=model_name,
-                model=model,
-                X_train=X_train,
-                y_train=y_train,
-                param_grid=param_grids.get(model_name, {}),
-                search_type=search_type,
-                cv=cv
+        try:
+            # Train model (with or without HPO)
+            if use_hyperparameter_tuning and model_name != "Baseline":
+                train_result = train_with_hyperparameter_tuning(
+                    model_name=model_name,
+                    model=model,
+                    X_train=X_train,
+                    y_train=y_train,
+                    param_grid=param_grids.get(model_name, {}),
+                    search_type=search_type,
+                    cv=actual_cv
+                )
+            else:
+                start_time = time.time()
+                model.fit(X_train, y_train)
+                training_time = time.time() - start_time
+                train_result = {
+                    "model_name": model_name,
+                    "best_model": model,
+                    "best_params": {},
+                    "cv_score": None,
+                    "training_time": training_time,
+                    "tuning_performed": False
+                }
+            
+            # Evaluate model
+            eval_result = evaluate_model(
+                train_result["best_model"], 
+                X_test, y_test, 
+                model_name
             )
-        else:
-            start_time = time.time()
-            model.fit(X_train, y_train)
-            training_time = time.time() - start_time
-            train_result = {
+            
+            # Combine results
+            results[model_name] = {
+                **train_result,
+                **eval_result
+            }
+        except Exception as e:
+            # If a model fails, record the error but continue with other models
+            results[model_name] = {
                 "model_name": model_name,
-                "best_model": model,
-                "best_params": {},
-                "cv_score": None,
-                "training_time": training_time,
+                "error": str(e),
+                "best_model": None,
+                "accuracy": 0,
+                "precision": 0,
+                "recall": 0,
+                "f1_score": 0,
+                "roc_auc": None,
+                "training_time": 0,
                 "tuning_performed": False
             }
-        
-        # Evaluate model
-        eval_result = evaluate_model(
-            train_result["best_model"], 
-            X_test, y_test, 
-            model_name
-        )
-        
-        # Combine results
-        results[model_name] = {
-            **train_result,
-            **eval_result
-        }
     
     return results
 
