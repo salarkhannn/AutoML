@@ -18,6 +18,9 @@ from src.models import (
     get_models, get_hyperparameter_grids, train_all_models,
     get_best_model, get_results_dataframe, evaluate_model
 )
+from src.report import (
+    generate_pdf_report, generate_html_report, get_report_data_from_session
+)
 
 def main():
     st.set_page_config(page_title="AutoML Classification", page_icon="🤖", layout="wide")
@@ -938,7 +941,268 @@ def main():
                 st.info("✅ Training complete! Go to 'Results' section for the final summary and report generation.")
 
     elif options == "Results":
-        st.write("Results module coming soon...")
+        st.header("📋 Results & Report Generation")
+        
+        # Check if training is complete
+        if not st.session_state.get('training_complete'):
+            st.warning("⚠️ No training results available. Please complete the following steps first:")
+            st.info("""
+            1. **Upload & Info**: Upload your dataset and select target column
+            2. **EDA**: Review exploratory data analysis
+            3. **Preprocessing**: Apply data preprocessing
+            4. **Modeling**: Train and evaluate models
+            """)
+        else:
+            # Get all data for report
+            model_results = st.session_state.get('model_results', {})
+            best_model_name, best_result = get_best_model(model_results, metric="f1_score")
+            
+            # Store best model name in session for report
+            st.session_state['best_model_name'] = best_model_name
+            
+            # Executive Summary
+            st.subheader("🏆 Executive Summary")
+            
+            if best_model_name and best_result:
+                col1, col2, col3, col4 = st.columns(4)
+                
+                with col1:
+                    st.metric("Best Model", best_model_name)
+                with col2:
+                    st.metric("Accuracy", f"{best_result.get('accuracy', 0):.2%}")
+                with col3:
+                    st.metric("F1-Score", f"{best_result.get('f1_score', 0):.4f}")
+                with col4:
+                    roc = best_result.get('roc_auc')
+                    st.metric("ROC-AUC", f"{roc:.4f}" if roc else "N/A")
+                
+                st.success(f"🎯 **Recommendation**: Deploy **{best_model_name}** for production use based on highest F1-Score.")
+            
+            st.markdown("---")
+            
+            # Dataset Summary
+            st.subheader("📊 Dataset Summary")
+            
+            df = st.session_state.get('df')
+            target_col = st.session_state.get('target_col')
+            
+            if df is not None:
+                col1, col2, col3 = st.columns(3)
+                with col1:
+                    st.metric("Total Samples", len(df))
+                with col2:
+                    st.metric("Total Features", len(df.columns) - 1 if target_col else len(df.columns))
+                with col3:
+                    st.metric("Target Column", target_col or "N/A")
+                
+                if target_col:
+                    st.write("**Class Distribution:**")
+                    class_dist = df[target_col].value_counts()
+                    col1, col2 = st.columns([1, 2])
+                    with col1:
+                        st.dataframe(class_dist, use_container_width=True)
+                    with col2:
+                        fig, ax = plt.subplots(figsize=(6, 3))
+                        class_dist.plot(kind='bar', ax=ax, color='steelblue')
+                        ax.set_title('Class Distribution')
+                        ax.set_ylabel('Count')
+                        plt.xticks(rotation=45)
+                        plt.tight_layout()
+                        st.pyplot(fig)
+                        plt.close()
+            
+            st.markdown("---")
+            
+            # Preprocessing Summary
+            st.subheader("🔧 Preprocessing Summary")
+            
+            preprocessing_summary = st.session_state.get('preprocessing_summary')
+            if preprocessing_summary:
+                col1, col2, col3 = st.columns(3)
+                with col1:
+                    st.metric("Original Shape", str(preprocessing_summary.get('original_shape', 'N/A')))
+                with col2:
+                    st.metric("Processed Shape", str(preprocessing_summary.get('processed_shape', 'N/A')))
+                with col3:
+                    st.metric("Actions Taken", preprocessing_summary.get('actions_taken', 0))
+                
+                if 'action_log' in preprocessing_summary and preprocessing_summary['action_log']:
+                    with st.expander("📝 View Preprocessing Actions"):
+                        for i, action in enumerate(preprocessing_summary['action_log'], 1):
+                            st.write(f"{i}. {action}")
+            else:
+                st.info("Preprocessing summary not available.")
+            
+            st.markdown("---")
+            
+            # Model Comparison Summary
+            st.subheader("🤖 Model Comparison Summary")
+            
+            if model_results:
+                results_df = get_results_dataframe(model_results)
+                st.dataframe(results_df, use_container_width=True)
+                
+                # Visual comparison
+                col1, col2 = st.columns(2)
+                
+                with col1:
+                    fig, ax = plt.subplots(figsize=(8, 5))
+                    models_sorted = results_df.sort_values('F1-Score', ascending=True)
+                    colors = ['#27ae60' if m == best_model_name else '#3498db' for m in models_sorted['Model']]
+                    bars = ax.barh(models_sorted['Model'], models_sorted['F1-Score'], color=colors)
+                    ax.set_xlabel('F1-Score')
+                    ax.set_title('Model Ranking by F1-Score')
+                    ax.set_xlim(0, 1)
+                    for i, (bar, val) in enumerate(zip(bars, models_sorted['F1-Score'])):
+                        ax.text(val + 0.01, bar.get_y() + bar.get_height()/2, 
+                               f'{val:.3f}', va='center', fontsize=9)
+                    plt.tight_layout()
+                    st.pyplot(fig)
+                    plt.close()
+                
+                with col2:
+                    # Radar/spider chart style comparison for top 3
+                    top3 = results_df.head(3)
+                    fig, ax = plt.subplots(figsize=(8, 5))
+                    
+                    x = np.arange(len(top3))
+                    width = 0.2
+                    
+                    ax.bar(x - 1.5*width, top3['Accuracy'], width, label='Accuracy', color='#3498db')
+                    ax.bar(x - 0.5*width, top3['Precision'], width, label='Precision', color='#e74c3c')
+                    ax.bar(x + 0.5*width, top3['Recall'], width, label='Recall', color='#2ecc71')
+                    ax.bar(x + 1.5*width, top3['F1-Score'], width, label='F1-Score', color='#9b59b6')
+                    
+                    ax.set_ylabel('Score')
+                    ax.set_title('Top 3 Models - All Metrics')
+                    ax.set_xticks(x)
+                    ax.set_xticklabels(top3['Model'], rotation=15, ha='right')
+                    ax.legend(loc='lower right')
+                    ax.set_ylim(0, 1.1)
+                    plt.tight_layout()
+                    st.pyplot(fig)
+                    plt.close()
+            
+            st.markdown("---")
+            
+            # Report Generation
+            st.subheader("📄 Generate Report")
+            
+            st.write("Generate a comprehensive report of the entire AutoML pipeline.")
+            
+            col1, col2 = st.columns(2)
+            
+            # Prepare report data
+            report_data = get_report_data_from_session(st.session_state)
+            
+            # Add issues if available
+            issues_detected = st.session_state.get('issues_detected', [])
+            report_data['issues_detected'] = issues_detected
+            report_data['best_model_name'] = best_model_name
+            
+            with col1:
+                st.write("**📥 Download PDF Report**")
+                st.caption("Comprehensive PDF report with all pipeline details")
+                
+                try:
+                    pdf_bytes = generate_pdf_report(**report_data)
+                    st.download_button(
+                        label="📄 Download PDF Report",
+                        data=pdf_bytes,
+                        file_name="automl_classification_report.pdf",
+                        mime="application/pdf",
+                        use_container_width=True
+                    )
+                except Exception as e:
+                    st.error(f"Error generating PDF: {str(e)}")
+                    st.info("Try installing fpdf: pip install fpdf")
+            
+            with col2:
+                st.write("**🌐 Download HTML Report**")
+                st.caption("Interactive HTML report for web viewing")
+                
+                try:
+                    html_content = generate_html_report(**report_data)
+                    st.download_button(
+                        label="🌐 Download HTML Report",
+                        data=html_content,
+                        file_name="automl_classification_report.html",
+                        mime="text/html",
+                        use_container_width=True
+                    )
+                except Exception as e:
+                    st.error(f"Error generating HTML: {str(e)}")
+            
+            st.markdown("---")
+            
+            # Best Model Details
+            st.subheader("🎯 Best Model Details")
+            
+            if best_model_name and best_result:
+                col1, col2 = st.columns(2)
+                
+                with col1:
+                    st.write("**Performance Metrics:**")
+                    metrics_data = {
+                        "Metric": ["Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC", "Training Time"],
+                        "Value": [
+                            f"{best_result.get('accuracy', 0):.4f}",
+                            f"{best_result.get('precision', 0):.4f}",
+                            f"{best_result.get('recall', 0):.4f}",
+                            f"{best_result.get('f1_score', 0):.4f}",
+                            f"{best_result.get('roc_auc', 0):.4f}" if best_result.get('roc_auc') else "N/A",
+                            f"{best_result.get('training_time', 0):.2f}s"
+                        ]
+                    }
+                    st.dataframe(pd.DataFrame(metrics_data), use_container_width=True, hide_index=True)
+                    
+                    if best_result.get('best_params'):
+                        st.write("**Optimized Hyperparameters:**")
+                        st.json(best_result['best_params'])
+                
+                with col2:
+                    if best_result.get('confusion_matrix') is not None:
+                        st.write("**Confusion Matrix:**")
+                        fig, ax = plt.subplots(figsize=(6, 4))
+                        cm = best_result['confusion_matrix']
+                        sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax)
+                        ax.set_xlabel('Predicted')
+                        ax.set_ylabel('Actual')
+                        ax.set_title(f'{best_model_name} - Confusion Matrix')
+                        st.pyplot(fig)
+                        plt.close()
+            
+            st.markdown("---")
+            
+            # Recommendations
+            st.subheader("💡 Recommendations")
+            
+            if best_model_name and best_result:
+                f1 = best_result.get('f1_score', 0)
+                
+                if f1 >= 0.9:
+                    st.success("🌟 **Excellent Performance!** The model is ready for deployment.")
+                    recommendation = "The model shows excellent predictive performance. Consider deploying with monitoring."
+                elif f1 >= 0.8:
+                    st.info("✅ **Good Performance!** The model can be deployed with monitoring.")
+                    recommendation = "The model shows good performance. Deploy with regular monitoring for drift."
+                elif f1 >= 0.7:
+                    st.warning("⚠️ **Acceptable Performance.** Consider improvements before deployment.")
+                    recommendation = "The model shows acceptable performance. Consider feature engineering or collecting more data."
+                else:
+                    st.error("❌ **Performance Needs Improvement.** Review data and features.")
+                    recommendation = "The model performance is below expectations. Review data quality, features, and consider alternative approaches."
+                
+                st.write(recommendation)
+                
+                st.write("**Next Steps:**")
+                st.markdown("""
+                1. ✅ Validate the model on new, unseen data
+                2. 📊 Monitor model performance in production
+                3. 🔄 Consider periodic retraining with new data
+                4. 📝 Document model decisions for stakeholders
+                5. 🔒 Implement appropriate model governance
+                """)
 
 if __name__ == "__main__":
     main()
