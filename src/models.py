@@ -8,11 +8,143 @@ from sklearn.naive_bayes import GaussianNB
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.svm import SVC
 from sklearn.dummy import DummyClassifier
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
     confusion_matrix, classification_report, roc_auc_score, roc_curve
 )
+
+
+class OneRClassifier(BaseEstimator, ClassifierMixin):
+    """
+    OneR (One Rule) Classifier - A simple rule-based classifier.
+    
+    OneR creates a single rule based on the feature that produces the smallest error.
+    For each feature, it creates a rule that predicts the most frequent class for each value.
+    The feature with the highest accuracy is selected as the "one rule".
+    
+    This is a simple, interpretable rule-based classifier.
+    """
+    
+    def __init__(self, n_bins=10):
+        """
+        Args:
+            n_bins: Number of bins for discretizing continuous features
+        """
+        self.n_bins = n_bins
+        self.best_feature_ = None
+        self.rules_ = None
+        self.default_class_ = None
+        self.classes_ = None
+        self.feature_names_ = None
+    
+    def _discretize(self, X, feature_idx):
+        """Discretize continuous feature into bins."""
+        feature = X[:, feature_idx]
+        if len(np.unique(feature)) > self.n_bins:
+            # Continuous feature - discretize
+            bins = np.percentile(feature[~np.isnan(feature)], 
+                                np.linspace(0, 100, self.n_bins + 1))
+            bins = np.unique(bins)  # Remove duplicates
+            return np.digitize(feature, bins[1:-1])
+        return feature
+    
+    def fit(self, X, y):
+        """
+        Fit the OneR classifier.
+        
+        For each feature, create rules and select the one with minimum error.
+        """
+        if isinstance(X, pd.DataFrame):
+            self.feature_names_ = X.columns.tolist()
+            X = X.values
+        else:
+            self.feature_names_ = [f"feature_{i}" for i in range(X.shape[1])]
+        
+        self.classes_ = np.unique(y)
+        self.default_class_ = pd.Series(y).mode().iloc[0]
+        
+        best_error = float('inf')
+        best_feature = 0
+        best_rules = {}
+        
+        n_features = X.shape[1]
+        
+        for feature_idx in range(n_features):
+            # Discretize the feature
+            feature_values = self._discretize(X, feature_idx)
+            
+            # Create rules for this feature
+            rules = {}
+            errors = 0
+            
+            for value in np.unique(feature_values):
+                if np.isnan(value):
+                    continue
+                mask = feature_values == value
+                if mask.sum() == 0:
+                    continue
+                    
+                # Find most common class for this value
+                classes_for_value = y[mask]
+                most_common = pd.Series(classes_for_value).mode().iloc[0]
+                rules[value] = most_common
+                
+                # Count errors
+                errors += (classes_for_value != most_common).sum()
+            
+            # Check if this feature is better
+            if errors < best_error:
+                best_error = errors
+                best_feature = feature_idx
+                best_rules = rules.copy()
+        
+        self.best_feature_ = best_feature
+        self.rules_ = best_rules
+        
+        return self
+    
+    def predict(self, X):
+        """Predict class labels for samples in X."""
+        if isinstance(X, pd.DataFrame):
+            X = X.values
+            
+        feature_values = self._discretize(X, self.best_feature_)
+        
+        predictions = []
+        for value in feature_values:
+            if np.isnan(value) or value not in self.rules_:
+                predictions.append(self.default_class_)
+            else:
+                predictions.append(self.rules_[value])
+        
+        return np.array(predictions)
+    
+    def predict_proba(self, X):
+        """
+        Predict class probabilities for samples in X.
+        OneR doesn't naturally produce probabilities, so we return hard predictions.
+        """
+        predictions = self.predict(X)
+        n_classes = len(self.classes_)
+        probas = np.zeros((len(predictions), n_classes))
+        
+        for i, pred in enumerate(predictions):
+            class_idx = np.where(self.classes_ == pred)[0][0]
+            probas[i, class_idx] = 1.0
+        
+        return probas
+    
+    def get_rule_description(self):
+        """Return a human-readable description of the learned rule."""
+        if self.best_feature_ is None:
+            return "Model not fitted yet."
+        
+        feature_name = self.feature_names_[self.best_feature_]
+        rules_str = [f"IF {feature_name} = {val} THEN class = {cls}" 
+                    for val, cls in self.rules_.items()]
+        return f"Best feature: {feature_name}\nRules:\n" + "\n".join(rules_str)
 
 
 def get_models():
@@ -26,7 +158,8 @@ def get_models():
         "Naive Bayes": GaussianNB(),
         "Random Forest": RandomForestClassifier(random_state=42),
         "SVM": SVC(probability=True, random_state=42),
-        "Baseline": DummyClassifier(strategy="most_frequent", random_state=42)
+        "OneR (Rule-Based)": OneRClassifier(n_bins=10),
+        "Baseline (Majority)": DummyClassifier(strategy="most_frequent", random_state=42)
     }
     return models
 
@@ -66,7 +199,10 @@ def get_hyperparameter_grids():
             "kernel": ["linear", "rbf"],
             "gamma": ["scale", "auto"]
         },
-        "Baseline": {}  # No hyperparameters to tune
+        "OneR (Rule-Based)": {
+            "n_bins": [5, 10, 15, 20]
+        },
+        "Baseline (Majority)": {}  # No hyperparameters to tune
     }
     return param_grids
 
