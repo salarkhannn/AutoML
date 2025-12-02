@@ -6,7 +6,10 @@ from src.eda import (
     plot_correlation, plot_distributions, plot_categorical_distributions,
     show_class_distribution
 )
-from src.preprocessing import detect_issues
+from src.preprocessing import (
+    detect_issues, clean_data, apply_scaling, apply_encoding, 
+    train_test_split_data, get_preprocessing_summary
+)
 
 def main():
     st.set_page_config(page_title="AutoML Classification", page_icon="🤖", layout="wide")
@@ -449,6 +452,188 @@ def main():
                 st.dataframe(decisions_df, use_container_width=True)
             else:
                 st.info("No actions selected yet.")
+            
+            # --- Preprocessing Options ---
+            st.markdown("---")
+            st.header("⚙️ Preprocessing Options")
+            
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                # Scaling options
+                st.subheader("Feature Scaling")
+                scaling_method = st.selectbox(
+                    "Select scaling method for numerical features:",
+                    ["None", "StandardScaler (Z-score)", "MinMaxScaler (0-1)"],
+                    key="scaling_method"
+                )
+                
+                # Get numerical columns (excluding target)
+                numerical_cols = df.select_dtypes(include=['number']).columns.tolist()
+                if target_col and target_col in numerical_cols:
+                    numerical_cols.remove(target_col)
+                
+                if numerical_cols:
+                    st.caption(f"Will apply to: {', '.join(numerical_cols[:5])}{'...' if len(numerical_cols) > 5 else ''}")
+                else:
+                    st.caption("No numerical columns to scale")
+            
+            with col2:
+                # Encoding options
+                st.subheader("Categorical Encoding")
+                encoding_method = st.selectbox(
+                    "Select encoding method for categorical features:",
+                    ["One-Hot Encoding", "Ordinal Encoding"],
+                    key="encoding_method"
+                )
+                
+                # Get categorical columns (excluding target)
+                categorical_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
+                if target_col and target_col in categorical_cols:
+                    categorical_cols.remove(target_col)
+                
+                if categorical_cols:
+                    st.caption(f"Will apply to: {', '.join(categorical_cols[:5])}{'...' if len(categorical_cols) > 5 else ''}")
+                else:
+                    st.caption("No categorical columns to encode")
+            
+            # Train-test split
+            st.subheader("Train-Test Split")
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                test_size = st.slider(
+                    "Test set size (%):",
+                    min_value=10,
+                    max_value=40,
+                    value=20,
+                    step=5,
+                    key="test_size"
+                )
+            
+            with col2:
+                random_state = st.number_input(
+                    "Random seed:",
+                    min_value=0,
+                    max_value=9999,
+                    value=42,
+                    key="random_state"
+                )
+            
+            st.caption(f"Split: {100-test_size}% training / {test_size}% testing")
+            
+            # Store preprocessing options
+            st.session_state['preprocessing_options'] = {
+                'scaling_method': scaling_method,
+                'encoding_method': encoding_method,
+                'test_size': test_size / 100,
+                'random_state': int(random_state),
+                'numerical_cols': numerical_cols,
+                'categorical_cols': categorical_cols
+            }
+            
+            # Apply Preprocessing Button
+            st.markdown("---")
+            
+            if not target_col:
+                st.error("⚠️ Please select a target column in 'Upload & Info' before applying preprocessing.")
+            else:
+                if st.button("🚀 Apply Preprocessing & Prepare Data", type="primary", use_container_width=True):
+                    with st.spinner("Applying preprocessing..."):
+                        try:
+                            # Step 1: Clean data based on decisions
+                            decisions = st.session_state.get('preprocessing_decisions', {})
+                            df_clean, action_log = clean_data(df, decisions)
+                            
+                            # Step 2: Apply scaling
+                            options = st.session_state.get('preprocessing_options', {})
+                            if options.get('scaling_method') and options['scaling_method'] != "None":
+                                scale_method = 'standard' if 'Standard' in options['scaling_method'] else 'minmax'
+                                # Only scale columns that still exist
+                                cols_to_scale = [c for c in options['numerical_cols'] if c in df_clean.columns]
+                                df_clean, scaler = apply_scaling(df_clean, cols_to_scale, method=scale_method)
+                                if cols_to_scale:
+                                    action_log.append(f"Applied {options['scaling_method']} to {len(cols_to_scale)} numerical columns")
+                            
+                            # Step 3: Apply encoding
+                            if options.get('encoding_method'):
+                                encode_method = 'onehot' if 'One-Hot' in options['encoding_method'] else 'ordinal'
+                                # Only encode columns that still exist
+                                cols_to_encode = [c for c in options['categorical_cols'] if c in df_clean.columns]
+                                df_clean, encoder = apply_encoding(df_clean, cols_to_encode, method=encode_method, target_col=target_col)
+                                if cols_to_encode:
+                                    action_log.append(f"Applied {options['encoding_method']} to {len(cols_to_encode)} categorical columns")
+                            
+                            # Step 4: Train-test split
+                            test_size = options.get('test_size', 0.2)
+                            random_state = options.get('random_state', 42)
+                            
+                            X_train, X_test, y_train, y_test = train_test_split_data(
+                                df_clean, target_col, test_size=test_size, random_state=random_state
+                            )
+                            
+                            action_log.append(f"Split data: {len(X_train)} training, {len(X_test)} testing samples")
+                            
+                            # Store results in session state
+                            st.session_state['df_processed'] = df_clean
+                            st.session_state['X_train'] = X_train
+                            st.session_state['X_test'] = X_test
+                            st.session_state['y_train'] = y_train
+                            st.session_state['y_test'] = y_test
+                            st.session_state['preprocessing_log'] = action_log
+                            st.session_state['preprocessing_complete'] = True
+                            
+                            # Get summary
+                            summary = get_preprocessing_summary(df, df_clean, action_log)
+                            st.session_state['preprocessing_summary'] = summary
+                            
+                            st.success("✅ Preprocessing completed successfully!")
+                            st.rerun()
+                            
+                        except Exception as e:
+                            st.error(f"❌ Error during preprocessing: {str(e)}")
+            
+            # Show preprocessing results if available
+            if st.session_state.get('preprocessing_complete'):
+                st.markdown("---")
+                st.header(" Preprocessing Results")
+                
+                summary = st.session_state.get('preprocessing_summary', {})
+                
+                col1, col2, col3, col4 = st.columns(4)
+                with col1:
+                    st.metric("Original Rows", summary.get('original_shape', (0,0))[0])
+                with col2:
+                    st.metric("Processed Rows", summary.get('processed_shape', (0,0))[0])
+                with col3:
+                    st.metric("Original Columns", summary.get('original_shape', (0,0))[1])
+                with col4:
+                    st.metric("Processed Columns", summary.get('processed_shape', (0,0))[1])
+                
+                # Show action log
+                st.subheader("📝 Action Log")
+                for action in st.session_state.get('preprocessing_log', []):
+                    st.write(f"• {action}")
+                
+                # Show train/test split info
+                st.subheader("📊 Train/Test Split")
+                col1, col2 = st.columns(2)
+                with col1:
+                    X_train = st.session_state.get('X_train')
+                    if X_train is not None:
+                        st.write(f"**Training set:** {len(X_train)} samples, {X_train.shape[1]} features")
+                with col2:
+                    X_test = st.session_state.get('X_test')
+                    if X_test is not None:
+                        st.write(f"**Test set:** {len(X_test)} samples, {X_test.shape[1]} features")
+                
+                # Preview processed data
+                st.subheader("👀 Preview Processed Data")
+                df_processed = st.session_state.get('df_processed')
+                if df_processed is not None:
+                    st.dataframe(df_processed.head(10), use_container_width=True)
+                
+                st.info(" Data is ready for modeling! Go to the 'Modeling' section to train models.")
 
     elif options == "Modeling":
         st.write("Modeling module coming soon...")

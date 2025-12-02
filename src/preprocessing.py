@@ -367,5 +367,224 @@ def detect_issues(df, target_col=None):
 def clean_data(df, decisions):
     """
     Applies preprocessing based on user decisions.
+    
+    Args:
+        df: DataFrame to preprocess
+        decisions: Dictionary containing user decisions for each issue type
+            - missing_values: {column: action}
+            - outliers: {column: {action, method, bounds}}
+            - high_cardinality: {column: action}
+            - constant_features: {column: action}
+    
+    Returns:
+        DataFrame: Preprocessed DataFrame
+        dict: Log of actions taken
     """
-    pass
+    df_clean = df.copy()
+    action_log = []
+    
+    # 1. Handle constant features first (drop columns)
+    if 'constant_features' in decisions:
+        for col, action in decisions['constant_features'].items():
+            if action == "Drop column" and col in df_clean.columns:
+                df_clean = df_clean.drop(columns=[col])
+                action_log.append(f"Dropped constant feature: {col}")
+    
+    # 2. Handle high cardinality (drop columns marked for dropping)
+    if 'high_cardinality' in decisions:
+        for col, action in decisions['high_cardinality'].items():
+            if action == "Drop column" and col in df_clean.columns:
+                df_clean = df_clean.drop(columns=[col])
+                action_log.append(f"Dropped high cardinality column: {col}")
+    
+    # 3. Handle missing values
+    if 'missing_values' in decisions:
+        for col, action in decisions['missing_values'].items():
+            if col not in df_clean.columns:
+                continue
+                
+            if action == "Drop column":
+                df_clean = df_clean.drop(columns=[col])
+                action_log.append(f"Dropped column with missing values: {col}")
+            elif action == "Drop rows with missing":
+                rows_before = len(df_clean)
+                df_clean = df_clean.dropna(subset=[col])
+                rows_dropped = rows_before - len(df_clean)
+                action_log.append(f"Dropped {rows_dropped} rows with missing values in: {col}")
+            elif action == "Impute with mean":
+                mean_val = df_clean[col].mean()
+                df_clean[col] = df_clean[col].fillna(mean_val)
+                action_log.append(f"Imputed missing values with mean ({mean_val:.2f}) in: {col}")
+            elif action == "Impute with median":
+                median_val = df_clean[col].median()
+                df_clean[col] = df_clean[col].fillna(median_val)
+                action_log.append(f"Imputed missing values with median ({median_val:.2f}) in: {col}")
+            elif action == "Impute with mode":
+                mode_val = df_clean[col].mode().iloc[0] if not df_clean[col].mode().empty else None
+                if mode_val is not None:
+                    df_clean[col] = df_clean[col].fillna(mode_val)
+                    action_log.append(f"Imputed missing values with mode ({mode_val}) in: {col}")
+    
+    # 4. Handle outliers
+    if 'outliers' in decisions:
+        for col, info in decisions['outliers'].items():
+            if col not in df_clean.columns:
+                continue
+                
+            action = info.get('action', 'No action')
+            method = info.get('method', 'IQR')
+            
+            if action == "Remove outlier rows":
+                rows_before = len(df_clean)
+                if method == 'IQR':
+                    lower = info.get('lower_bound')
+                    upper = info.get('upper_bound')
+                    if lower is not None and upper is not None:
+                        df_clean = df_clean[(df_clean[col] >= lower) & (df_clean[col] <= upper)]
+                else:  # Z-score
+                    mean = info.get('mean')
+                    std = info.get('std')
+                    threshold = info.get('z_threshold', 3)
+                    if mean is not None and std is not None:
+                        z_scores = np.abs((df_clean[col] - mean) / std)
+                        df_clean = df_clean[z_scores <= threshold]
+                rows_removed = rows_before - len(df_clean)
+                action_log.append(f"Removed {rows_removed} outlier rows from: {col}")
+                
+            elif action == "Cap at bounds":
+                if method == 'IQR':
+                    lower = info.get('lower_bound')
+                    upper = info.get('upper_bound')
+                    if lower is not None and upper is not None:
+                        df_clean[col] = df_clean[col].clip(lower=lower, upper=upper)
+                        action_log.append(f"Capped outliers in {col} at [{lower:.2f}, {upper:.2f}]")
+                else:  # Z-score
+                    mean = info.get('mean')
+                    std = info.get('std')
+                    threshold = info.get('z_threshold', 3)
+                    if mean is not None and std is not None:
+                        lower = mean - threshold * std
+                        upper = mean + threshold * std
+                        df_clean[col] = df_clean[col].clip(lower=lower, upper=upper)
+                        action_log.append(f"Capped outliers in {col} at ±{threshold} std")
+    
+    return df_clean, action_log
+
+
+def apply_scaling(df, numerical_cols, method='standard'):
+    """
+    Applies scaling to numerical columns.
+    
+    Args:
+        df: DataFrame to scale
+        numerical_cols: List of numerical column names to scale
+        method: 'standard' for StandardScaler, 'minmax' for MinMaxScaler
+    
+    Returns:
+        DataFrame: Scaled DataFrame
+        scaler: Fitted scaler object
+    """
+    df_scaled = df.copy()
+    
+    if not numerical_cols:
+        return df_scaled, None
+    
+    # Filter to only existing columns
+    cols_to_scale = [col for col in numerical_cols if col in df_scaled.columns]
+    
+    if not cols_to_scale:
+        return df_scaled, None
+    
+    if method == 'standard':
+        scaler = StandardScaler()
+    else:  # minmax
+        scaler = MinMaxScaler()
+    
+    df_scaled[cols_to_scale] = scaler.fit_transform(df_scaled[cols_to_scale])
+    
+    return df_scaled, scaler
+
+
+def apply_encoding(df, categorical_cols, method='onehot', target_col=None):
+    """
+    Applies encoding to categorical columns.
+    
+    Args:
+        df: DataFrame to encode
+        categorical_cols: List of categorical column names to encode
+        method: 'onehot' for OneHotEncoder, 'ordinal' for OrdinalEncoder
+        target_col: Target column to exclude from encoding
+    
+    Returns:
+        DataFrame: Encoded DataFrame
+        encoder: Fitted encoder object (or dict of encoders for ordinal)
+    """
+    df_encoded = df.copy()
+    
+    if not categorical_cols:
+        return df_encoded, None
+    
+    # Filter to only existing columns and exclude target
+    cols_to_encode = [col for col in categorical_cols if col in df_encoded.columns and col != target_col]
+    
+    if not cols_to_encode:
+        return df_encoded, None
+    
+    if method == 'onehot':
+        # Use pandas get_dummies for simplicity
+        df_encoded = pd.get_dummies(df_encoded, columns=cols_to_encode, drop_first=False)
+        return df_encoded, None
+    else:  # ordinal
+        encoder = OrdinalEncoder(handle_unknown='use_encoded_value', unknown_value=-1)
+        df_encoded[cols_to_encode] = encoder.fit_transform(df_encoded[cols_to_encode].astype(str))
+        return df_encoded, encoder
+
+
+def train_test_split_data(df, target_col, test_size=0.2, random_state=42):
+    """
+    Splits data into training and testing sets.
+    
+    Args:
+        df: DataFrame to split
+        target_col: Name of target column
+        test_size: Proportion of data for testing (default 0.2)
+        random_state: Random seed for reproducibility
+    
+    Returns:
+        X_train, X_test, y_train, y_test: Split data
+    """
+    from sklearn.model_selection import train_test_split
+    
+    if target_col not in df.columns:
+        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
+    
+    X = df.drop(columns=[target_col])
+    y = df[target_col]
+    
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=test_size, random_state=random_state, stratify=y
+    )
+    
+    return X_train, X_test, y_train, y_test
+
+
+def get_preprocessing_summary(df_original, df_processed, action_log):
+    """
+    Generates a summary of preprocessing changes.
+    
+    Args:
+        df_original: Original DataFrame
+        df_processed: Processed DataFrame
+        action_log: List of actions taken
+    
+    Returns:
+        dict: Summary statistics
+    """
+    return {
+        "original_shape": df_original.shape,
+        "processed_shape": df_processed.shape,
+        "rows_removed": df_original.shape[0] - df_processed.shape[0],
+        "columns_removed": df_original.shape[1] - df_processed.shape[1],
+        "actions_taken": len(action_log),
+        "action_log": action_log
+    }

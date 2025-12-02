@@ -3,3 +3,6 @@ project_details.txt
 *venv
 __pycache__/
 *.pyc
+progress.md
+
+sample_data/
