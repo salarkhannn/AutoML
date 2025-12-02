@@ -1132,8 +1132,34 @@ def main():
             # Prepare report data
             report_data = get_report_data_from_session(st.session_state)
             
-            # Add issues if available
+            # Ensure EDA summary is available (compute if not already done)
+            if report_data.get('eda_summary') is None and df is not None:
+                eda_summary = {'missing_values': {}, 'outliers': {}}
+                missing = df.isnull().sum()
+                for col in missing[missing > 0].index:
+                    eda_summary['missing_values'][col] = {
+                        'count': int(missing[col]),
+                        'percentage': round(missing[col] / len(df) * 100, 2)
+                    }
+                numerical_cols = df.select_dtypes(include=['number']).columns
+                for col in numerical_cols:
+                    Q1 = df[col].quantile(0.25)
+                    Q3 = df[col].quantile(0.75)
+                    IQR = Q3 - Q1
+                    outliers = ((df[col] < Q1 - 1.5 * IQR) | (df[col] > Q3 + 1.5 * IQR)).sum()
+                    if outliers > 0:
+                        eda_summary['outliers'][col] = int(outliers)
+                report_data['eda_summary'] = eda_summary
+            
+            # Ensure issues are available (detect if not already done)
             issues_detected = st.session_state.get('issues_detected', [])
+            if not issues_detected and df is not None and target_col:
+                all_issues = detect_issues(df, target_col)
+                for issue_type, issues in all_issues.items():
+                    if isinstance(issues, list):
+                        issues_detected.extend(issues)
+                    elif issues is not None:
+                        issues_detected.append(issues)
             report_data['issues_detected'] = issues_detected
             report_data['best_model_name'] = best_model_name
             
