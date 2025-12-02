@@ -156,6 +156,49 @@ and Accuracy of {best.get('accuracy', 0):.4f}.
     pdf.chapter_title('2. Exploratory Data Analysis')
     
     if eda_summary:
+        # Data Types Summary
+        if 'data_types' in eda_summary and eda_summary['data_types']:
+            pdf.section_title('Data Types Summary')
+            dt = eda_summary['data_types']
+            pdf.body_text(f"Total Features: {dt.get('total_features', 'N/A')}")
+            pdf.body_text(f"Numerical Features: {dt.get('numerical', 0)}")
+            pdf.body_text(f"Categorical Features: {dt.get('categorical', 0)}")
+            pdf.ln(2)
+        
+        # Numerical Statistics
+        if 'numerical_stats' in eda_summary and eda_summary['numerical_stats']:
+            pdf.section_title('Numerical Features Statistics')
+            headers = ['Feature', 'Mean', 'Std', 'Min', 'Max']
+            data = []
+            for col, stats in list(eda_summary['numerical_stats'].items())[:8]:  # Limit to 8 features
+                data.append([
+                    col[:15],
+                    str(stats.get('mean', 'N/A')),
+                    str(stats.get('std', 'N/A')),
+                    str(stats.get('min', 'N/A')),
+                    str(stats.get('max', 'N/A'))
+                ])
+            if data:
+                pdf.add_table(headers, data, col_widths=[50, 35, 35, 35, 35])
+        
+        # Categorical Statistics
+        if 'categorical_stats' in eda_summary and eda_summary['categorical_stats']:
+            pdf.section_title('Categorical Features Summary')
+            for col, stats in eda_summary['categorical_stats'].items():
+                pdf.body_text(f"  - {col}: {stats.get('unique_values', 0)} unique values, "
+                            f"most common: '{stats.get('most_common', 'N/A')}' ({stats.get('most_common_count', 0)} occurrences)")
+            pdf.ln(2)
+        
+        # Correlation Analysis
+        if 'correlations' in eda_summary and eda_summary['correlations']:
+            pdf.section_title('Significant Correlations (|r| > 0.5)')
+            for corr in eda_summary['correlations'][:5]:  # Limit to top 5
+                corr_val = corr.get('correlation', 0)
+                strength = "strong positive" if corr_val > 0.7 else "moderate positive" if corr_val > 0 else "strong negative" if corr_val < -0.7 else "moderate negative"
+                pdf.body_text(f"  - {corr.get('feature1', 'N/A')} & {corr.get('feature2', 'N/A')}: {corr_val} ({strength})")
+            pdf.ln(2)
+        
+        # Missing Values
         if 'missing_values' in eda_summary:
             pdf.section_title('Missing Values')
             if eda_summary['missing_values']:
@@ -163,9 +206,11 @@ and Accuracy of {best.get('accuracy', 0):.4f}.
                     pdf.body_text(f"  - {col}: {info.get('count', 0)} missing ({info.get('percentage', 0):.1f}%)")
             else:
                 pdf.body_text("No missing values detected.")
+            pdf.ln(2)
         
+        # Outliers
         if 'outliers' in eda_summary:
-            pdf.section_title('Outliers Detected')
+            pdf.section_title('Outliers Detected (IQR Method)')
             if eda_summary['outliers']:
                 for col, count in eda_summary['outliers'].items():
                     pdf.body_text(f"  - {col}: {count} outliers")

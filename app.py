@@ -1134,14 +1134,25 @@ def main():
             
             # Ensure EDA summary is available (compute if not already done)
             if report_data.get('eda_summary') is None and df is not None:
-                eda_summary = {'missing_values': {}, 'outliers': {}}
+                eda_summary = {
+                    'missing_values': {},
+                    'outliers': {},
+                    'correlations': [],
+                    'numerical_stats': {},
+                    'categorical_stats': {},
+                    'data_types': {}
+                }
+                
+                # Missing values
                 missing = df.isnull().sum()
                 for col in missing[missing > 0].index:
                     eda_summary['missing_values'][col] = {
                         'count': int(missing[col]),
                         'percentage': round(missing[col] / len(df) * 100, 2)
                     }
-                numerical_cols = df.select_dtypes(include=['number']).columns
+                
+                # Outliers detection
+                numerical_cols = df.select_dtypes(include=['number']).columns.tolist()
                 for col in numerical_cols:
                     Q1 = df[col].quantile(0.25)
                     Q3 = df[col].quantile(0.75)
@@ -1149,6 +1160,45 @@ def main():
                     outliers = ((df[col] < Q1 - 1.5 * IQR) | (df[col] > Q3 + 1.5 * IQR)).sum()
                     if outliers > 0:
                         eda_summary['outliers'][col] = int(outliers)
+                
+                # Correlation analysis (top correlated pairs)
+                if len(numerical_cols) > 1:
+                    corr_matrix = df[numerical_cols].corr()
+                    for i in range(len(numerical_cols)):
+                        for j in range(i+1, len(numerical_cols)):
+                            corr_val = corr_matrix.iloc[i, j]
+                            if abs(corr_val) > 0.5:  # Only show significant correlations
+                                eda_summary['correlations'].append({
+                                    'feature1': numerical_cols[i],
+                                    'feature2': numerical_cols[j],
+                                    'correlation': round(corr_val, 3)
+                                })
+                
+                # Numerical statistics
+                for col in numerical_cols:
+                    eda_summary['numerical_stats'][col] = {
+                        'mean': round(df[col].mean(), 2),
+                        'std': round(df[col].std(), 2),
+                        'min': round(df[col].min(), 2),
+                        'max': round(df[col].max(), 2)
+                    }
+                
+                # Categorical statistics
+                categorical_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
+                for col in categorical_cols:
+                    eda_summary['categorical_stats'][col] = {
+                        'unique_values': int(df[col].nunique()),
+                        'most_common': str(df[col].mode().iloc[0]) if len(df[col].mode()) > 0 else 'N/A',
+                        'most_common_count': int(df[col].value_counts().iloc[0]) if len(df[col].value_counts()) > 0 else 0
+                    }
+                
+                # Data types summary
+                eda_summary['data_types'] = {
+                    'numerical': len(numerical_cols),
+                    'categorical': len(categorical_cols),
+                    'total_features': len(df.columns)
+                }
+                
                 report_data['eda_summary'] = eda_summary
             
             # Ensure issues are available (detect if not already done)
