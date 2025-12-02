@@ -99,6 +99,8 @@ def train_with_hyperparameter_tuning(model_name, model, X_train, y_train,
     Returns:
         dict: Results including best model, best params, cv scores, and training time
     """
+    from sklearn.model_selection import StratifiedKFold
+    
     start_time = time.time()
     
     # If no param_grid or empty, just train the model directly
@@ -114,31 +116,69 @@ def train_with_hyperparameter_tuning(model_name, model, X_train, y_train,
             "tuning_performed": False
         }
     
-    # Perform hyperparameter search
-    if search_type == "grid":
-        search = GridSearchCV(
-            model, param_grid, cv=cv, scoring=scoring, 
-            n_jobs=-1, return_train_score=True
-        )
-    else:
-        search = RandomizedSearchCV(
-            model, param_grid, n_iter=n_iter, cv=cv, 
-            scoring=scoring, n_jobs=-1, random_state=42,
-            return_train_score=True
-        )
+    # Check class distribution and adjust CV folds if needed
+    unique_classes, class_counts = np.unique(y_train, return_counts=True)
+    min_class_count = class_counts.min()
     
-    search.fit(X_train, y_train)
-    training_time = time.time() - start_time
+    # Ensure cv doesn't exceed minimum class count
+    actual_cv = min(cv, min_class_count)
+    if actual_cv < 2:
+        # Not enough samples for cross-validation, train directly
+        model.fit(X_train, y_train)
+        training_time = time.time() - start_time
+        return {
+            "model_name": model_name,
+            "best_model": model,
+            "best_params": {},
+            "cv_score": None,
+            "training_time": training_time,
+            "tuning_performed": False,
+            "warning": f"Not enough samples for CV (min class has {min_class_count} samples)"
+        }
     
-    return {
-        "model_name": model_name,
-        "best_model": search.best_estimator_,
-        "best_params": search.best_params_,
-        "cv_score": search.best_score_,
-        "cv_results": search.cv_results_,
-        "training_time": training_time,
-        "tuning_performed": True
-    }
+    # Use StratifiedKFold to ensure each fold has samples from all classes
+    cv_strategy = StratifiedKFold(n_splits=actual_cv, shuffle=True, random_state=42)
+    
+    try:
+        # Perform hyperparameter search
+        if search_type == "grid":
+            search = GridSearchCV(
+                model, param_grid, cv=cv_strategy, scoring=scoring, 
+                n_jobs=-1, return_train_score=True, error_score='raise'
+            )
+        else:
+            search = RandomizedSearchCV(
+                model, param_grid, n_iter=n_iter, cv=cv_strategy, 
+                scoring=scoring, n_jobs=-1, random_state=42,
+                return_train_score=True, error_score='raise'
+            )
+        
+        search.fit(X_train, y_train)
+        training_time = time.time() - start_time
+        
+        return {
+            "model_name": model_name,
+            "best_model": search.best_estimator_,
+            "best_params": search.best_params_,
+            "cv_score": search.best_score_,
+            "cv_results": search.cv_results_,
+            "training_time": training_time,
+            "tuning_performed": True,
+            "actual_cv_folds": actual_cv
+        }
+    except Exception as e:
+        # If hyperparameter tuning fails, fall back to training without tuning
+        model.fit(X_train, y_train)
+        training_time = time.time() - start_time
+        return {
+            "model_name": model_name,
+            "best_model": model,
+            "best_params": {},
+            "cv_score": None,
+            "training_time": training_time,
+            "tuning_performed": False,
+            "warning": f"HPO failed, trained with defaults: {str(e)[:100]}"
+        }
 
 
 def evaluate_model(model, X_test, y_test, model_name="Model"):
