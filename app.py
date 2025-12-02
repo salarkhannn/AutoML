@@ -718,7 +718,7 @@ def main():
                 selected_models = st.multiselect(
                     "Choose models:",
                     available_models,
-                    default=["Logistic Regression", "Random Forest", "Baseline"]
+                    default=["Logistic Regression", "Random Forest", "Baseline (Majority)"]
                 )
             
             st.caption(f"Selected: {len(selected_models)} model(s)")
@@ -868,15 +868,18 @@ def main():
                         
                         with col2:
                             # Confusion Matrix
-                            st.write("**Confusion Matrix:**")
-                            fig, ax = plt.subplots(figsize=(6, 4))
-                            cm = result['confusion_matrix']
-                            sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax)
-                            ax.set_xlabel('Predicted')
-                            ax.set_ylabel('Actual')
-                            ax.set_title(f'{model_name} - Confusion Matrix')
-                            st.pyplot(fig)
-                            plt.close()
+                            if 'confusion_matrix' in result and result['confusion_matrix'] is not None:
+                                st.write("**Confusion Matrix:**")
+                                fig, ax = plt.subplots(figsize=(6, 4))
+                                cm = result['confusion_matrix']
+                                sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax)
+                                ax.set_xlabel('Predicted')
+                                ax.set_ylabel('Actual')
+                                ax.set_title(f'{model_name} - Confusion Matrix')
+                                st.pyplot(fig)
+                                plt.close()
+                            else:
+                                st.warning("Confusion matrix not available for this model.")
                         
                         # ROC Curve (if available)
                         if result.get('fpr') is not None and result.get('tpr') is not None:
