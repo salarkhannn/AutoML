@@ -111,10 +111,14 @@ def main():
             st.header("Exploratory Data Analysis")
             df = st.session_state['df']
             
-            # Build EDA summary for report
+            # Build enhanced EDA summary for report
             eda_summary = {
                 'missing_values': {},
-                'outliers': {}
+                'outliers': {},
+                'correlations': [],
+                'numerical_stats': {},
+                'categorical_stats': {},
+                'data_types': {}
             }
             
             # Collect missing values info
@@ -125,15 +129,52 @@ def main():
                     'percentage': round(missing[col] / len(df) * 100, 2)
                 }
             
-            # Collect outliers info (IQR method)
-            numerical_cols = df.select_dtypes(include=['number']).columns
+            # Numerical columns analysis
+            numerical_cols = df.select_dtypes(include=['number']).columns.tolist()
             for col in numerical_cols:
+                # Statistics
+                eda_summary['numerical_stats'][col] = {
+                    'mean': round(float(df[col].mean()), 2),
+                    'std': round(float(df[col].std()), 2),
+                    'min': round(float(df[col].min()), 2),
+                    'max': round(float(df[col].max()), 2)
+                }
+                # Outliers
                 Q1 = df[col].quantile(0.25)
                 Q3 = df[col].quantile(0.75)
                 IQR = Q3 - Q1
                 outliers = ((df[col] < Q1 - 1.5 * IQR) | (df[col] > Q3 + 1.5 * IQR)).sum()
                 if outliers > 0:
                     eda_summary['outliers'][col] = int(outliers)
+            
+            # Correlation analysis
+            if len(numerical_cols) > 1:
+                corr_matrix = df[numerical_cols].corr()
+                for i in range(len(numerical_cols)):
+                    for j in range(i+1, len(numerical_cols)):
+                        corr_val = corr_matrix.iloc[i, j]
+                        if abs(corr_val) > 0.5:
+                            eda_summary['correlations'].append({
+                                'feature1': numerical_cols[i],
+                                'feature2': numerical_cols[j],
+                                'correlation': round(float(corr_val), 3)
+                            })
+            
+            # Categorical columns analysis
+            categorical_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
+            for col in categorical_cols:
+                eda_summary['categorical_stats'][col] = {
+                    'unique_values': int(df[col].nunique()),
+                    'most_common': str(df[col].mode().iloc[0]) if len(df[col].mode()) > 0 else 'N/A',
+                    'most_common_count': int(df[col].value_counts().iloc[0]) if len(df[col].value_counts()) > 0 else 0
+                }
+            
+            # Data types summary
+            eda_summary['data_types'] = {
+                'numerical': len(numerical_cols),
+                'categorical': len(categorical_cols),
+                'total_features': len(df.columns)
+            }
             
             # Store EDA summary in session state
             st.session_state['eda_summary'] = eda_summary
