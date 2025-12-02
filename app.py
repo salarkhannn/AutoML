@@ -1,6 +1,9 @@
 import streamlit as st
 import pandas as pd
+import numpy as np
 import os
+import matplotlib.pyplot as plt
+import seaborn as sns
 from src.data_loader import load_csv
 from src.eda import (
     show_basic_info, analyze_missing_values, detect_outliers, 
@@ -10,6 +13,10 @@ from src.eda import (
 from src.preprocessing import (
     detect_issues, clean_data, apply_scaling, apply_encoding, 
     train_test_split_data, get_preprocessing_summary
+)
+from src.models import (
+    get_models, get_hyperparameter_grids, train_all_models,
+    get_best_model, get_results_dataframe, evaluate_model
 )
 
 def main():
@@ -681,7 +688,251 @@ def main():
                 st.info(" Data is ready for modeling! Go to the 'Modeling' section to train models.")
 
     elif options == "Modeling":
-        st.write("Modeling module coming soon...")
+        st.header("🤖 Model Training & Hyperparameter Optimization")
+        
+        # Check if preprocessing is complete
+        if not st.session_state.get('preprocessing_complete'):
+            st.warning("⚠️ Please complete preprocessing first in the 'Preprocessing' section.")
+            st.info("Steps: Upload data → Select target → Apply preprocessing → Then train models")
+        else:
+            # Get the preprocessed data
+            X_train = st.session_state.get('X_train')
+            X_test = st.session_state.get('X_test')
+            y_train = st.session_state.get('y_train')
+            y_test = st.session_state.get('y_test')
+            
+            st.success(f"✅ Data ready: {len(X_train)} training samples, {len(X_test)} test samples, {X_train.shape[1]} features")
+            
+            # Model Selection
+            st.subheader("📋 Select Models to Train")
+            
+            available_models = list(get_models().keys())
+            
+            col1, col2 = st.columns(2)
+            with col1:
+                select_all = st.checkbox("Select All Models", value=True)
+            
+            if select_all:
+                selected_models = available_models
+            else:
+                selected_models = st.multiselect(
+                    "Choose models:",
+                    available_models,
+                    default=["Logistic Regression", "Random Forest", "Baseline"]
+                )
+            
+            st.caption(f"Selected: {len(selected_models)} model(s)")
+            
+            # Hyperparameter Tuning Options
+            st.subheader("⚙️ Hyperparameter Tuning Options")
+            
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                use_hpo = st.checkbox("Enable Hyperparameter Tuning", value=True)
+            
+            with col2:
+                if use_hpo:
+                    search_type = st.selectbox(
+                        "Search Strategy:",
+                        ["Grid Search", "Randomized Search"],
+                        help="Grid Search is exhaustive, Randomized Search is faster"
+                    )
+                else:
+                    search_type = "Grid Search"
+                    st.caption("Using default parameters")
+            
+            with col3:
+                cv_folds = st.selectbox(
+                    "Cross-Validation Folds:",
+                    [3, 5, 10],
+                    index=1,
+                    help="Number of CV folds for hyperparameter tuning"
+                )
+            
+            # Class imbalance handling
+            st.subheader("⚖️ Class Imbalance Handling")
+            use_class_weights = st.checkbox(
+                "Use Class Weights (for imbalanced data)",
+                value=False,
+                help="Automatically adjusts weights inversely proportional to class frequencies"
+            )
+            
+            # Show hyperparameter grids if HPO enabled
+            if use_hpo:
+                with st.expander("🔍 View Hyperparameter Search Spaces"):
+                    param_grids = get_hyperparameter_grids()
+                    for model_name in selected_models:
+                        if model_name in param_grids and param_grids[model_name]:
+                            st.write(f"**{model_name}:**")
+                            st.json(param_grids[model_name])
+                        elif model_name == "Baseline":
+                            st.write(f"**{model_name}:** No hyperparameters (baseline model)")
+            
+            # Train Models Button
+            st.markdown("---")
+            
+            if not selected_models:
+                st.error("Please select at least one model to train.")
+            else:
+                if st.button("🚀 Train Models", type="primary", use_container_width=True):
+                    with st.spinner("Training models... This may take a few minutes."):
+                        try:
+                            # Convert search type
+                            search_method = "grid" if "Grid" in search_type else "random"
+                            
+                            # Train all selected models
+                            results = train_all_models(
+                                X_train=X_train,
+                                y_train=y_train,
+                                X_test=X_test,
+                                y_test=y_test,
+                                use_hyperparameter_tuning=use_hpo,
+                                search_type=search_method,
+                                cv=cv_folds,
+                                selected_models=selected_models,
+                                use_class_weights=use_class_weights
+                            )
+                            
+                            # Store results in session state
+                            st.session_state['model_results'] = results
+                            st.session_state['training_complete'] = True
+                            
+                            st.success("✅ Model training completed!")
+                            st.rerun()
+                            
+                        except Exception as e:
+                            st.error(f"❌ Error during training: {str(e)}")
+                            import traceback
+                            st.code(traceback.format_exc())
+            
+            # Show results if training is complete
+            if st.session_state.get('training_complete'):
+                results = st.session_state.get('model_results', {})
+                
+                st.markdown("---")
+                st.header("📊 Training Results")
+                
+                # Results comparison table
+                st.subheader("🏆 Model Comparison")
+                results_df = get_results_dataframe(results)
+                st.dataframe(results_df, use_container_width=True)
+                
+                # Highlight best model
+                best_name, best_result = get_best_model(results, metric="f1_score")
+                if best_name:
+                    st.success(f"🥇 **Best Model (by F1-Score): {best_name}** with F1={best_result['f1_score']:.4f}")
+                
+                # Download results as CSV
+                csv = results_df.to_csv(index=False)
+                st.download_button(
+                    label="📥 Download Results as CSV",
+                    data=csv,
+                    file_name="model_comparison_results.csv",
+                    mime="text/csv"
+                )
+                
+                # Detailed results for each model
+                st.subheader("📈 Detailed Model Results")
+                
+                model_tabs = st.tabs(list(results.keys()))
+                
+                for idx, (model_name, result) in enumerate(results.items()):
+                    with model_tabs[idx]:
+                        col1, col2 = st.columns(2)
+                        
+                        with col1:
+                            # Metrics
+                            st.write("**Performance Metrics:**")
+                            metrics_df = pd.DataFrame({
+                                "Metric": ["Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC"],
+                                "Value": [
+                                    f"{result['accuracy']:.4f}",
+                                    f"{result['precision']:.4f}",
+                                    f"{result['recall']:.4f}",
+                                    f"{result['f1_score']:.4f}",
+                                    f"{result['roc_auc']:.4f}" if result['roc_auc'] else "N/A"
+                                ]
+                            })
+                            st.dataframe(metrics_df, use_container_width=True, hide_index=True)
+                            
+                            # Best hyperparameters
+                            if result.get('tuning_performed') and result.get('best_params'):
+                                st.write("**Best Hyperparameters:**")
+                                st.json(result['best_params'])
+                            
+                            # Training info
+                            st.write(f"**Training Time:** {result['training_time']:.2f} seconds")
+                            if result.get('cv_score'):
+                                st.write(f"**CV Score (F1):** {result['cv_score']:.4f}")
+                        
+                        with col2:
+                            # Confusion Matrix
+                            st.write("**Confusion Matrix:**")
+                            fig, ax = plt.subplots(figsize=(6, 4))
+                            cm = result['confusion_matrix']
+                            sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax)
+                            ax.set_xlabel('Predicted')
+                            ax.set_ylabel('Actual')
+                            ax.set_title(f'{model_name} - Confusion Matrix')
+                            st.pyplot(fig)
+                            plt.close()
+                        
+                        # ROC Curve (if available)
+                        if result.get('fpr') is not None and result.get('tpr') is not None:
+                            st.write("**ROC Curve:**")
+                            fig, ax = plt.subplots(figsize=(6, 4))
+                            ax.plot(result['fpr'], result['tpr'], 
+                                   label=f'ROC (AUC = {result["roc_auc"]:.4f})')
+                            ax.plot([0, 1], [0, 1], 'k--', label='Random')
+                            ax.set_xlabel('False Positive Rate')
+                            ax.set_ylabel('True Positive Rate')
+                            ax.set_title(f'{model_name} - ROC Curve')
+                            ax.legend()
+                            st.pyplot(fig)
+                            plt.close()
+                
+                # Metrics comparison charts
+                st.subheader("📊 Visual Comparison")
+                
+                col1, col2 = st.columns(2)
+                
+                with col1:
+                    # Bar chart of F1 scores
+                    fig, ax = plt.subplots(figsize=(8, 5))
+                    models_sorted = results_df.sort_values('F1-Score', ascending=True)
+                    colors = ['green' if m == best_name else 'steelblue' for m in models_sorted['Model']]
+                    ax.barh(models_sorted['Model'], models_sorted['F1-Score'], color=colors)
+                    ax.set_xlabel('F1-Score')
+                    ax.set_title('Model Comparison by F1-Score')
+                    ax.set_xlim(0, 1)
+                    for i, v in enumerate(models_sorted['F1-Score']):
+                        ax.text(v + 0.01, i, f'{v:.3f}', va='center')
+                    st.pyplot(fig)
+                    plt.close()
+                
+                with col2:
+                    # Grouped bar chart of all metrics
+                    fig, ax = plt.subplots(figsize=(8, 5))
+                    x = np.arange(len(results_df))
+                    width = 0.2
+                    
+                    ax.bar(x - 1.5*width, results_df['Accuracy'], width, label='Accuracy')
+                    ax.bar(x - 0.5*width, results_df['Precision'], width, label='Precision')
+                    ax.bar(x + 0.5*width, results_df['Recall'], width, label='Recall')
+                    ax.bar(x + 1.5*width, results_df['F1-Score'], width, label='F1-Score')
+                    
+                    ax.set_ylabel('Score')
+                    ax.set_title('All Metrics by Model')
+                    ax.set_xticks(x)
+                    ax.set_xticklabels(results_df['Model'], rotation=45, ha='right')
+                    ax.legend(loc='lower right')
+                    ax.set_ylim(0, 1)
+                    plt.tight_layout()
+                    st.pyplot(fig)
+                    plt.close()
+                
+                st.info("✅ Training complete! Go to 'Results' section for the final summary and report generation.")
 
     elif options == "Results":
         st.write("Results module coming soon...")
