@@ -1,0 +1,51 @@
+age,income,education,employment_status,credit_score,loan_amount,loan_term,has_property,previous_default,loan_approved
+25,35000,High School,Employed,650,5000,12,No,No,Yes
+32,52000,Bachelor,Employed,720,15000,36,Yes,No,Yes
+45,78000,Master,Self-Employed,680,25000,48,Yes,No,Yes
+28,,Bachelor,Employed,710,10000,24,No,No,Yes
+55,95000,PhD,Employed,750,50000,60,Yes,No,Yes
+23,28000,High School,Unemployed,580,3000,12,No,Yes,No
+38,62000,Bachelor,Employed,700,20000,36,Yes,No,Yes
+42,71000,Master,Self-Employed,690,30000,48,Yes,No,Yes
+30,45000,Bachelor,Employed,,12000,24,No,No,Yes
+51,88000,Master,Employed,740,45000,60,Yes,No,Yes
+26,32000,High School,Employed,620,4000,12,No,No,No
+35,58000,Bachelor,Self-Employed,670,18000,36,No,No,Yes
+48,82000,PhD,Employed,730,35000,48,Yes,No,Yes
+22,25000,High School,Part-Time,550,2000,12,No,Yes,No
+40,68000,Master,Employed,715,28000,36,Yes,No,Yes
+33,,Bachelor,Employed,695,16000,24,No,No,Yes
+29,41000,Bachelor,Employed,660,8000,18,No,No,Yes
+56,98000,PhD,Self-Employed,760,55000,60,Yes,No,Yes
+24,30000,High School,Employed,600,3500,12,No,No,No
+37,55000,Bachelor,Employed,685,17000,30,No,No,Yes
+44,75000,Master,Employed,725,32000,48,Yes,No,Yes
+31,48000,Bachelor,Part-Time,640,9000,24,No,No,No
+27,38000,High School,Employed,615,5500,12,No,No,No
+52,92000,PhD,Employed,755,48000,60,Yes,No,Yes
+21,22000,High School,Student,520,1500,12,No,No,No
+39,64000,Master,Self-Employed,705,22000,36,Yes,No,Yes
+46,79000,PhD,Employed,735,38000,48,Yes,No,Yes
+34,53000,Bachelor,Employed,675,14000,30,No,No,Yes
+50,86000,Master,Employed,745,42000,60,Yes,No,Yes
+25,33000,High School,Employed,590,4500,12,No,Yes,No
+36,59000,Bachelor,Employed,700,19000,36,Yes,No,Yes
+43,72000,Master,Self-Employed,,31000,48,Yes,No,Yes
+28,40000,Bachelor,Employed,655,7000,18,No,No,Yes
+54,96000,PhD,Employed,758,52000,60,Yes,No,Yes
+23,27000,High School,Part-Time,560,2500,12,No,No,No
+41,67000,Master,Employed,712,26000,36,Yes,No,Yes
+47,80000,PhD,Self-Employed,738,36000,48,Yes,No,Yes
+32,49000,Bachelor,Employed,668,11000,24,No,No,Yes
+57,99000,PhD,Employed,765,58000,60,Yes,No,Yes
+26,34000,High School,Employed,608,4800,12,No,No,No
+38,61000,Bachelor,Employed,698,21000,36,Yes,No,Yes
+45,77000,Master,Employed,,33000,48,Yes,No,Yes
+29,43000,Bachelor,Part-Time,648,8500,18,No,No,No
+53,93000,PhD,Self-Employed,752,49000,60,Yes,No,Yes
+22,24000,High School,Student,535,1800,12,No,No,No
+40,65000,Master,Employed,708,24000,36,Yes,No,Yes
+49,84000,PhD,Employed,742,40000,48,Yes,No,Yes
+35,56000,Bachelor,Employed,682,15500,30,No,No,Yes
+58,100000,PhD,Self-Employed,770,60000,60,Yes,No,Yes
+24,31000,High School,Employed,595,4200,12,No,No,No

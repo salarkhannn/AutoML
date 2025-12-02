@@ -4,5 +4,3 @@ project_details.txt
 __pycache__/
 *.pyc
 progress.md
-
-sample_data/

@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import os
 from src.data_loader import load_csv
 from src.eda import (
     show_basic_info, analyze_missing_values, detect_outliers, 
@@ -21,14 +22,58 @@ def main():
     options = st.sidebar.radio("Go to", ["Upload & Info", "EDA", "Preprocessing", "Modeling", "Results"])
 
     if options == "Upload & Info":
-        st.header("Upload Dataset")
-        uploaded_file = st.file_uploader("Upload your CSV file", type=["csv"])
+        st.header("📁 Load Dataset")
         
-        if uploaded_file is not None:
-            df = load_csv(uploaded_file)
-            if df is not None:
-                st.session_state['df'] = df
-                st.success("File uploaded successfully!")
+        # Option to use sample dataset or upload
+        data_source = st.radio(
+            "Choose data source:",
+            ["Upload CSV File", "Use Sample Dataset"],
+            horizontal=True
+        )
+        
+        if data_source == "Upload CSV File":
+            uploaded_file = st.file_uploader("Upload your CSV file", type=["csv"])
+            
+            if uploaded_file is not None:
+                df = load_csv(uploaded_file)
+                if df is not None:
+                    st.session_state['df'] = df
+                    st.success(f"✅ File uploaded successfully: {uploaded_file.name}")
+        else:
+            # Use sample dataset
+            sample_path = "sample_data/loan_classification.csv"
+            if os.path.exists(sample_path):
+                if st.button("📥 Load Sample Dataset", type="primary"):
+                    df = pd.read_csv(sample_path)
+                    st.session_state['df'] = df
+                    st.success("✅ Sample dataset loaded: Loan Classification")
+                
+                with st.expander("ℹ️ About Sample Dataset"):
+                    st.markdown("""
+                    **Loan Classification Dataset** (50 samples)
+                    
+                    This sample dataset contains loan application data with various data quality issues for testing:
+                    - **Missing values** in `income` and `employment_years` columns
+                    - **Outliers** in `age` and `income` columns  
+                    - **Mixed data types** - numerical and categorical features
+                    - **Target variable**: `loan_approved` (binary classification)
+                    
+                    **Features:**
+                    - `customer_id`: Unique identifier (high cardinality)
+                    - `age`: Applicant age
+                    - `income`: Annual income
+                    - `employment_years`: Years of employment
+                    - `loan_amount`: Requested loan amount
+                    - `credit_score`: Credit score
+                    - `education`: Education level (categorical)
+                    - `employment_type`: Type of employment (categorical)
+                    - `marital_status`: Marital status (categorical)
+                    - `loan_approved`: Target variable (0/1)
+                    
+                    Use this dataset to explore all features of the AutoML system!
+                    """)
+            else:
+                st.error("❌ Sample dataset not found at 'sample_data/loan_classification.csv'")
         
         if 'df' in st.session_state:
             st.header("Dataset Overview")
