@@ -2,1361 +2,275 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import os
-import matplotlib.pyplot as plt
-import seaborn as sns
-from src.data_loader import load_csv
-from src.eda import (
-    show_basic_info, analyze_missing_values, detect_outliers, 
-    plot_correlation, plot_distributions, plot_categorical_distributions,
-    show_class_distribution
-)
-from src.preprocessing import (
-    detect_issues, clean_data, apply_scaling, apply_encoding, 
-    train_test_split_data, get_preprocessing_summary
-)
-from src.models import (
-    get_models, get_hyperparameter_grids, train_all_models,
-    get_best_model, get_results_dataframe, evaluate_model
-)
-from src.report import (
-    generate_pdf_report, generate_html_report, get_report_data_from_session
-)
+from typing import Dict, Any, List
 
-def main():
-    st.set_page_config(page_title="AutoML Classification", page_icon="🤖", layout="wide")
-    
-    st.title("🤖 AutoML System for Classification")
-    
-    # Sidebar for navigation
-    st.sidebar.title("Navigation")
-    options = st.sidebar.radio("Go to", ["Upload & Info", "EDA", "Preprocessing", "Modeling", "Results"])
+from src.config import config
+from src.preprocessing import DataQualityInspector, DataPreprocessor, split_data
+from src.models import ModelTrainer, get_results_df
+# Assuming these exist and are clean enough, or we just import what we need. 
+# If src.eda or src.data_loader use "AI-isms" we might want to check them, but for now we focus on the requested scope.
+# I'll re-implement critical loading logic to be safe and clean.
+from src.eda import show_basic_info, analyze_missing_values, detect_outliers, plot_correlation, plot_distributions, show_class_distribution
+from src.ui import load_custom_css
 
-    if options == "Upload & Info":
-        st.header("📁 Load Dataset")
-        
-        # Option to use sample dataset or upload
-        data_source = st.radio(
-            "Choose data source:",
-            ["Upload CSV File", "Use Sample Dataset"],
-            horizontal=True
-        )
-        
-        if data_source == "Upload CSV File":
-            uploaded_file = st.file_uploader("Upload your CSV file", type=["csv"])
-            
-            if uploaded_file is not None:
-                df = load_csv(uploaded_file)
-                if df is not None:
-                    st.session_state['df'] = df
-                    st.success(f"✅ File uploaded successfully: {uploaded_file.name}")
-        else:
-            # Use sample dataset
-            sample_path = "sample_data/loan_classification.csv"
-            if os.path.exists(sample_path):
-                if st.button("📥 Load Sample Dataset", type="primary"):
-                    df = pd.read_csv(sample_path)
-                    st.session_state['df'] = df
-                    st.success("✅ Sample dataset loaded: Loan Classification")
-                
-                with st.expander("ℹ️ About Sample Dataset"):
-                    st.markdown("""
-                    **Loan Classification Dataset** (50 samples)
-                    
-                    This sample dataset contains loan application data with various data quality issues for testing:
-                    - **Missing values** in `income` and `employment_years` columns
-                    - **Outliers** in `age` and `income` columns  
-                    - **Mixed data types** - numerical and categorical features
-                    - **Target variable**: `loan_approved` (binary classification)
-                    
-                    **Features:**
-                    - `customer_id`: Unique identifier (high cardinality)
-                    - `age`: Applicant age
-                    - `income`: Annual income
-                    - `employment_years`: Years of employment
-                    - `loan_amount`: Requested loan amount
-                    - `credit_score`: Credit score
-                    - `education`: Education level (categorical)
-                    - `employment_type`: Type of employment (categorical)
-                    - `marital_status`: Marital status (categorical)
-                    - `loan_approved`: Target variable (0/1)
-                    
-                    Use this dataset to explore all features of the AutoML system!
-                    """)
-            else:
-                st.error("❌ Sample dataset not found at 'sample_data/loan_classification.csv'")
-        
-        if 'df' in st.session_state:
-            st.header("Dataset Overview")
-            show_basic_info(st.session_state['df'])
-            
-            # Target Column Selection
-            st.subheader("Select Target Column")
-            all_columns = st.session_state['df'].columns.tolist()
-            
-            # Try to guess target column if it's the last one, otherwise default to first
-            default_index = len(all_columns) - 1 if len(all_columns) > 0 else 0
-            
-            target_col = st.selectbox(
-                "Select the target variable for classification:", 
-                all_columns,
-                index=default_index
-            )
-            st.session_state['target_col'] = target_col
-            
-            if target_col:
-                show_class_distribution(st.session_state['df'], target_col)
+# Page Config
+st.set_page_config(page_title=config.APP_TITLE, layout="wide")
 
-    elif options == "EDA":
-        if 'df' in st.session_state:
-            st.header("Exploratory Data Analysis")
-            df = st.session_state['df']
-            
-            # Build enhanced EDA summary for report
-            eda_summary = {
-                'missing_values': {},
-                'outliers': {},
-                'correlations': [],
-                'numerical_stats': {},
-                'categorical_stats': {},
-                'data_types': {}
-            }
-            
-            # Collect missing values info
-            missing = df.isnull().sum()
-            for col in missing[missing > 0].index:
-                eda_summary['missing_values'][col] = {
-                    'count': int(missing[col]),
-                    'percentage': round(missing[col] / len(df) * 100, 2)
-                }
-            
-            # Numerical columns analysis
-            numerical_cols = df.select_dtypes(include=['number']).columns.tolist()
-            for col in numerical_cols:
-                # Statistics
-                eda_summary['numerical_stats'][col] = {
-                    'mean': round(float(df[col].mean()), 2),
-                    'std': round(float(df[col].std()), 2),
-                    'min': round(float(df[col].min()), 2),
-                    'max': round(float(df[col].max()), 2)
-                }
-                # Outliers
-                Q1 = df[col].quantile(0.25)
-                Q3 = df[col].quantile(0.75)
-                IQR = Q3 - Q1
-                outliers = ((df[col] < Q1 - 1.5 * IQR) | (df[col] > Q3 + 1.5 * IQR)).sum()
-                if outliers > 0:
-                    eda_summary['outliers'][col] = int(outliers)
-            
-            # Correlation analysis
-            if len(numerical_cols) > 1:
-                corr_matrix = df[numerical_cols].corr()
-                for i in range(len(numerical_cols)):
-                    for j in range(i+1, len(numerical_cols)):
-                        corr_val = corr_matrix.iloc[i, j]
-                        if abs(corr_val) > 0.5:
-                            eda_summary['correlations'].append({
-                                'feature1': numerical_cols[i],
-                                'feature2': numerical_cols[j],
-                                'correlation': round(float(corr_val), 3)
-                            })
-            
-            # Categorical columns analysis
-            categorical_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
-            for col in categorical_cols:
-                eda_summary['categorical_stats'][col] = {
-                    'unique_values': int(df[col].nunique()),
-                    'most_common': str(df[col].mode().iloc[0]) if len(df[col].mode()) > 0 else 'N/A',
-                    'most_common_count': int(df[col].value_counts().iloc[0]) if len(df[col].value_counts()) > 0 else 0
-                }
-            
-            # Data types summary
-            eda_summary['data_types'] = {
-                'numerical': len(numerical_cols),
-                'categorical': len(categorical_cols),
-                'total_features': len(df.columns)
-            }
-            
-            # Store EDA summary in session state
-            st.session_state['eda_summary'] = eda_summary
-            
-            tab1, tab2, tab3, tab4 = st.tabs(["Missing Values", "Outliers", "Correlation", "Visualizations"])
-            
-            with tab1:
-                analyze_missing_values(df)
-            
-            with tab2:
-                detect_outliers(df)
-            
-            with tab3:
-                plot_correlation(df)
-            
-            with tab4:
-                col1, col2 = st.columns(2)
-                with col1:
-                    plot_distributions(df)
-                with col2:
-                    plot_categorical_distributions(df)
-        else:
-            st.warning("Please upload a dataset first in the 'Upload & Info' section.")
-
-    elif options == "Preprocessing":
+class AutoMLApp:
+    def __init__(self):
+        self.trainer = ModelTrainer()
         if 'df' not in st.session_state:
-            st.warning("Please upload a dataset first in the 'Upload & Info' section.")
+            st.session_state.df = None
+        if 'processing_log' not in st.session_state:
+            st.session_state.processing_log = []
+
+    def run(self):
+        load_custom_css()
+        st.title(config.APP_TITLE)
+        
+        # Sidebar Navigation
+        st.sidebar.title("Navigation")
+        options = ["Upload & Info", "EDA", "Preprocessing", "Modeling", "Results"]
+        choice = st.sidebar.radio("Go to", options)
+
+        if choice == "Upload & Info":
+            self.render_upload_section()
+        elif choice == "EDA":
+            self.render_eda_section()
+        elif choice == "Preprocessing":
+            self.render_preprocessing_section()
+        elif choice == "Modeling":
+            self.render_modeling_section()
+        elif choice == "Results":
+            self.render_results_section()
+
+    def render_upload_section(self):
+        st.header("Load Dataset")
+        source = st.radio("Choose data source:", ["Upload CSV", "Use Sample Dataset"], horizontal=True)
+        
+        if source == "Upload CSV":
+            file = st.file_uploader("Upload CSV", type=["csv"])
+            if file:
+                try:
+                    df = pd.read_csv(file)
+                    st.session_state.df = df
+                    st.sidebar.success(f"Loaded {file.name}")
+                except Exception as e:
+                    st.error(f"Failed to load file: {e}")
         else:
-            df = st.session_state['df']
-            target_col = st.session_state.get('target_col', None)
-            
-            st.header("🔍 Issue Detection & Data Quality")
-            
-            # Check if target column is selected
-            if not target_col:
-                st.warning("⚠️ Please select a target column in the 'Upload & Info' section for complete issue detection.")
-            
-            # Detect all issues (pass target_col for class imbalance detection)
-            all_issues = detect_issues(df, target_col)
-            
-            # Store all issues in session state for report generation
-            # Flatten all issues into a single list
-            all_issues_list = []
-            for issue_type, issues in all_issues.items():
-                if isinstance(issues, list):
-                    all_issues_list.extend(issues)
-                elif issues is not None:  # Single issue like class_imbalance
-                    all_issues_list.append(issues)
-            st.session_state['issues_detected'] = all_issues_list
-            
-            # --- Missing Values Issues ---
-            st.subheader("Missing Values Issues")
-            missing_issues = all_issues.get("missing_values", [])
-            
-            if not missing_issues:
-                st.success("✅ No missing values detected!")
-            else:
-                st.warning(f"⚠️ Found {len(missing_issues)} column(s) with missing values")
-                
-                for issue in missing_issues:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(issue["severity"], "⚪")
-                    
-                    with st.expander(f"{severity_icon} {issue['column']} - {issue['missing_percent']}% missing ({issue['missing_count']} values)"):
-                        st.write(f"**Suggested Fix:** {issue['fix_description']}")
-                        
-                        # User decision for this column
-                        fix_key = f"fix_missing_{issue['column']}"
-                        
-                        if issue['suggested_fix'] == "drop_column":
-                            options_list = ["No action", "Drop column"]
-                        else:
-                            options_list = ["No action", "Impute with mean", "Impute with median", "Impute with mode", "Drop column", "Drop rows with missing"]
-                        
-                        # Find recommended option index
-                        recommended_map = {
-                            "impute_median": "Impute with median",
-                            "impute_mode": "Impute with mode", 
-                            "drop_column": "Drop column"
-                        }
-                        recommended_option = recommended_map.get(issue['suggested_fix'], "No action")
-                        default_idx = options_list.index(recommended_option) if recommended_option in options_list else 0
-                        
-                        user_choice = st.selectbox(
-                            f"Choose action for '{issue['column']}':",
-                            options_list,
-                            index=default_idx,
-                            key=fix_key
-                        )
-                        
-                        # Store user decision
-                        if 'preprocessing_decisions' not in st.session_state:
-                            st.session_state['preprocessing_decisions'] = {}
-                        if 'missing_values' not in st.session_state['preprocessing_decisions']:
-                            st.session_state['preprocessing_decisions']['missing_values'] = {}
-                        
-                        st.session_state['preprocessing_decisions']['missing_values'][issue['column']] = user_choice
-            
-            # --- Outlier Issues ---
-            st.subheader("Outlier Detection Issues")
-            
-            # Let user choose outlier detection method
-            outlier_method = st.radio(
-                "Select outlier detection method:",
-                ["IQR Method", "Z-score Method"],
-                horizontal=True,
-                key="outlier_method"
-            )
-            
-            if outlier_method == "IQR Method":
-                outlier_issues = all_issues.get("outliers_iqr", [])
-                method_desc = "IQR (values beyond Q1-1.5*IQR or Q3+1.5*IQR)"
-            else:
-                outlier_issues = all_issues.get("outliers_zscore", [])
-                method_desc = "Z-score (values beyond ±3 standard deviations)"
-            
-            st.caption(f"Using {method_desc}")
-            
-            if not outlier_issues:
-                st.success("✅ No significant outliers detected!")
-            else:
-                st.warning(f"⚠️ Found outliers in {len(outlier_issues)} column(s)")
-                
-                for issue in outlier_issues:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(issue["severity"], "⚪")
-                    
-                    with st.expander(f"{severity_icon} {issue['column']} - {issue['outlier_percent']}% outliers ({issue['outlier_count']} values)"):
-                        # Show bounds info
-                        if issue['method'] == 'IQR':
-                            st.write(f"**Bounds:** Lower = {issue['lower_bound']}, Upper = {issue['upper_bound']}")
-                        else:
-                            st.write(f"**Mean:** {issue['mean']}, **Std:** {issue['std']}, **Threshold:** ±{issue['z_threshold']} std")
-                        
-                        st.write(f"**Suggested Fix:** {issue['fix_description']}")
-                        
-                        # User decision for this column
-                        fix_key = f"fix_outlier_{issue['column']}_{issue['method']}"
-                        
-                        options_list = ["No action", "Remove outlier rows", "Cap at bounds"]
-                        
-                        # Find recommended option index
-                        recommended_map = {
-                            "remove": "Remove outlier rows",
-                            "cap": "Cap at bounds"
-                        }
-                        recommended_option = recommended_map.get(issue['suggested_fix'], "No action")
-                        default_idx = options_list.index(recommended_option) if recommended_option in options_list else 0
-                        
-                        user_choice = st.selectbox(
-                            f"Choose action for '{issue['column']}':",
-                            options_list,
-                            index=default_idx,
-                            key=fix_key
-                        )
-                        
-                        # Store user decision
-                        if 'preprocessing_decisions' not in st.session_state:
-                            st.session_state['preprocessing_decisions'] = {}
-                        if 'outliers' not in st.session_state['preprocessing_decisions']:
-                            st.session_state['preprocessing_decisions']['outliers'] = {}
-                        
-                        st.session_state['preprocessing_decisions']['outliers'][issue['column']] = {
-                            "action": user_choice,
-                            "method": issue['method'],
-                            "lower_bound": issue.get('lower_bound'),
-                            "upper_bound": issue.get('upper_bound'),
-                            "mean": issue.get('mean'),
-                            "std": issue.get('std'),
-                            "z_threshold": issue.get('z_threshold')
-                        }
-            
-            # --- Class Imbalance Issues ---
-            st.subheader("Class Imbalance Detection")
-            
-            if not target_col:
-                st.info("ℹ️ Select a target column in 'Upload & Info' to check for class imbalance.")
-            else:
-                imbalance_issue = all_issues.get("class_imbalance", None)
-                
-                if imbalance_issue is None:
-                    st.success(f"✅ No significant class imbalance detected in '{target_col}'!")
-                else:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(imbalance_issue["severity"], "⚪")
-                    
-                    st.warning(f"⚠️ Class imbalance detected in target column '{target_col}'")
-                    
-                    with st.expander(f"{severity_icon} Imbalance Ratio: {imbalance_issue['imbalance_ratio']:.2%} (minority/majority)"):
-                        # Show class distribution
-                        st.write("**Class Distribution:**")
-                        dist_data = []
-                        for cls, info in imbalance_issue['class_distribution'].items():
-                            dist_data.append({
-                                "Class": cls,
-                                "Count": info['count'],
-                                "Percentage": f"{info['percent']}%"
-                            })
-                        st.dataframe(pd.DataFrame(dist_data), use_container_width=True)
-                        
-                        st.write(f"**Minority Class:** {imbalance_issue['minority_class']} ({imbalance_issue['minority_count']} samples)")
-                        st.write(f"**Majority Class:** {imbalance_issue['majority_class']} ({imbalance_issue['majority_count']} samples)")
-                        st.write(f"**Suggested Fix:** {imbalance_issue['fix_description']}")
-                        
-                        # User decision
-                        fix_key = "fix_class_imbalance"
-                        options_list = ["No action", "Use class weights", "Apply SMOTE oversampling", "Apply random undersampling"]
-                        
-                        recommended_map = {
-                            "class_weight": "Use class weights",
-                            "smote": "Apply SMOTE oversampling"
-                        }
-                        recommended_option = recommended_map.get(imbalance_issue['suggested_fix'], "No action")
-                        default_idx = options_list.index(recommended_option) if recommended_option in options_list else 0
-                        
-                        user_choice = st.selectbox(
-                            "Choose action for class imbalance:",
-                            options_list,
-                            index=default_idx,
-                            key=fix_key
-                        )
-                        
-                        # Store user decision
-                        if 'preprocessing_decisions' not in st.session_state:
-                            st.session_state['preprocessing_decisions'] = {}
-                        
-                        st.session_state['preprocessing_decisions']['class_imbalance'] = {
-                            "action": user_choice,
-                            "imbalance_ratio": imbalance_issue['imbalance_ratio'],
-                            "minority_class": imbalance_issue['minority_class'],
-                            "majority_class": imbalance_issue['majority_class']
-                        }
-            
-            # --- High Cardinality Issues ---
-            st.subheader("High Cardinality Categorical Features")
-            
-            cardinality_issues = all_issues.get("high_cardinality", [])
-            
-            if not cardinality_issues:
-                st.success("✅ No high cardinality categorical features detected!")
-            else:
-                st.warning(f"⚠️ Found {len(cardinality_issues)} column(s) with high cardinality")
-                st.caption("High cardinality can cause issues with one-hot encoding (creates too many features)")
-                
-                for issue in cardinality_issues:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(issue["severity"], "⚪")
-                    
-                    with st.expander(f"{severity_icon} {issue['column']} - {issue['n_unique']} unique values ({issue['cardinality_ratio']:.1%} of rows)"):
-                        st.write(f"**Unique Values:** {issue['n_unique']} out of {issue['n_rows']} rows")
-                        
-                        # Show top values
-                        st.write("**Top 5 Values:**")
-                        top_vals_df = pd.DataFrame([
-                            {"Value": k, "Count": v} for k, v in issue['top_values'].items()
-                        ])
-                        st.dataframe(top_vals_df, use_container_width=True)
-                        
-                        st.write(f"**Suggested Fix:** {issue['fix_description']}")
-                        
-                        # User decision
-                        fix_key = f"fix_cardinality_{issue['column']}"
-                        options_list = ["No action", "Use ordinal encoding", "Use one-hot encoding anyway", "Drop column"]
-                        
-                        recommended_map = {
-                            "ordinal_encode": "Use ordinal encoding",
-                            "drop_column": "Drop column"
-                        }
-                        recommended_option = recommended_map.get(issue['suggested_fix'], "No action")
-                        default_idx = options_list.index(recommended_option) if recommended_option in options_list else 0
-                        
-                        user_choice = st.selectbox(
-                            f"Choose action for '{issue['column']}':",
-                            options_list,
-                            index=default_idx,
-                            key=fix_key
-                        )
-                        
-                        # Store user decision
-                        if 'preprocessing_decisions' not in st.session_state:
-                            st.session_state['preprocessing_decisions'] = {}
-                        if 'high_cardinality' not in st.session_state['preprocessing_decisions']:
-                            st.session_state['preprocessing_decisions']['high_cardinality'] = {}
-                        
-                        st.session_state['preprocessing_decisions']['high_cardinality'][issue['column']] = user_choice
-            
-            # --- Constant/Near-Constant Features ---
-            st.subheader("Constant or Near-Constant Features")
-            
-            constant_issues = all_issues.get("constant_features", [])
-            
-            if not constant_issues:
-                st.success("✅ No constant or near-constant features detected!")
-            else:
-                st.warning(f"⚠️ Found {len(constant_issues)} column(s) with constant or near-constant values")
-                st.caption("These features provide little to no predictive value")
-                
-                for issue in constant_issues:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(issue["severity"], "⚪")
-                    
-                    if issue['is_constant']:
-                        title = f"{severity_icon} {issue['column']} - CONSTANT (value: {issue['constant_value']})"
+            if st.button("Load Sample Dataset", type="primary"):
+                # Fallback to creating a sample if file doesn't exist
+                try:
+                    sample_path = "sample_data/loan_classification.csv"
+                    if os.path.exists(sample_path):
+                        st.session_state.df = pd.read_csv(sample_path)
                     else:
-                        title = f"{severity_icon} {issue['column']} - {issue['dominant_percent']}% same value"
-                    
-                    with st.expander(title):
-                        if issue['is_constant']:
-                            st.write(f"**Constant Value:** {issue['constant_value']}")
-                            st.write("This column has only one unique value and provides no information.")
-                        else:
-                            st.write(f"**Dominant Value:** {issue['dominant_value']}")
-                            st.write(f"**Dominant Percentage:** {issue['dominant_percent']}%")
-                            st.write(f"**Unique Values:** {issue['n_unique']}")
-                        
-                        st.write(f"**Suggested Fix:** {issue['fix_description']}")
-                        
-                        # User decision
-                        fix_key = f"fix_constant_{issue['column']}"
-                        options_list = ["No action", "Drop column", "Keep column"]
-                        
-                        # Default to drop for constant, no action for near-constant
-                        default_idx = 1 if issue['is_constant'] else 0
-                        
-                        user_choice = st.selectbox(
-                            f"Choose action for '{issue['column']}':",
-                            options_list,
-                            index=default_idx,
-                            key=fix_key
-                        )
-                        
-                        # Store user decision
-                        if 'preprocessing_decisions' not in st.session_state:
-                            st.session_state['preprocessing_decisions'] = {}
-                        if 'constant_features' not in st.session_state['preprocessing_decisions']:
-                            st.session_state['preprocessing_decisions']['constant_features'] = {}
-                        
-                        st.session_state['preprocessing_decisions']['constant_features'][issue['column']] = user_choice
-            
-            # Show current decisions summary
-            st.subheader("📋 Current Decisions Summary")
-            
-            has_decisions = False
-            
-            # Missing values decisions
-            if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('missing_values'):
-                missing_decisions = [
-                    {"Type": "Missing Values", "Column": col, "Action": action}
-                    for col, action in st.session_state['preprocessing_decisions']['missing_values'].items()
-                    if action != "No action"
-                ]
-                if missing_decisions:
-                    has_decisions = True
-            else:
-                missing_decisions = []
-            
-            # Outlier decisions
-            if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('outliers'):
-                outlier_decisions = [
-                    {"Type": f"Outliers ({info['method']})", "Column": col, "Action": info['action']}
-                    for col, info in st.session_state['preprocessing_decisions']['outliers'].items()
-                    if info['action'] != "No action"
-                ]
-                if outlier_decisions:
-                    has_decisions = True
-            else:
-                outlier_decisions = []
-            
-            # Class imbalance decisions
-            if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('class_imbalance'):
-                imbalance_info = st.session_state['preprocessing_decisions']['class_imbalance']
-                if imbalance_info['action'] != "No action":
-                    imbalance_decisions = [{"Type": "Class Imbalance", "Column": target_col or "Target", "Action": imbalance_info['action']}]
-                    has_decisions = True
-                else:
-                    imbalance_decisions = []
-            else:
-                imbalance_decisions = []
-            
-            # High cardinality decisions
-            if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('high_cardinality'):
-                cardinality_decisions = [
-                    {"Type": "High Cardinality", "Column": col, "Action": action}
-                    for col, action in st.session_state['preprocessing_decisions']['high_cardinality'].items()
-                    if action != "No action"
-                ]
-                if cardinality_decisions:
-                    has_decisions = True
-            else:
-                cardinality_decisions = []
-            
-            # Constant feature decisions
-            if 'preprocessing_decisions' in st.session_state and st.session_state['preprocessing_decisions'].get('constant_features'):
-                constant_decisions = [
-                    {"Type": "Constant Feature", "Column": col, "Action": action}
-                    for col, action in st.session_state['preprocessing_decisions']['constant_features'].items()
-                    if action != "No action"
-                ]
-                if constant_decisions:
-                    has_decisions = True
-            else:
-                constant_decisions = []
-            
-            all_decisions = missing_decisions + outlier_decisions + imbalance_decisions + cardinality_decisions + constant_decisions
-            
-            if has_decisions and all_decisions:
-                decisions_df = pd.DataFrame(all_decisions)
-                st.dataframe(decisions_df, use_container_width=True)
-            else:
-                st.info("No actions selected yet.")
-            
-            # --- Preprocessing Options ---
-            st.markdown("---")
-            st.header("⚙️ Preprocessing Options")
-            
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                # Scaling options
-                st.subheader("Feature Scaling")
-                scaling_method = st.selectbox(
-                    "Select scaling method for numerical features:",
-                    ["None", "StandardScaler (Z-score)", "MinMaxScaler (0-1)"],
-                    key="scaling_method"
-                )
-                
-                # Get numerical columns (excluding target)
-                numerical_cols = df.select_dtypes(include=['number']).columns.tolist()
-                if target_col and target_col in numerical_cols:
-                    numerical_cols.remove(target_col)
-                
-                if numerical_cols:
-                    st.caption(f"Will apply to: {', '.join(numerical_cols[:5])}{'...' if len(numerical_cols) > 5 else ''}")
-                else:
-                    st.caption("No numerical columns to scale")
-            
-            with col2:
-                # Encoding options
-                st.subheader("Categorical Encoding")
-                encoding_method = st.selectbox(
-                    "Select encoding method for categorical features:",
-                    ["One-Hot Encoding", "Ordinal Encoding"],
-                    key="encoding_method"
-                )
-                
-                # Get categorical columns (excluding target)
-                categorical_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
-                if target_col and target_col in categorical_cols:
-                    categorical_cols.remove(target_col)
-                
-                if categorical_cols:
-                    st.caption(f"Will apply to: {', '.join(categorical_cols[:5])}{'...' if len(categorical_cols) > 5 else ''}")
-                else:
-                    st.caption("No categorical columns to encode")
-            
-            # Train-test split
-            st.subheader("Train-Test Split")
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                test_size = st.slider(
-                    "Test set size (%):",
-                    min_value=10,
-                    max_value=40,
-                    value=20,
-                    step=5,
-                    key="test_size"
-                )
-            
-            with col2:
-                random_state = st.number_input(
-                    "Random seed:",
-                    min_value=0,
-                    max_value=9999,
-                    value=42,
-                    key="random_state"
-                )
-            
-            st.caption(f"Split: {100-test_size}% training / {test_size}% testing")
-            
-            # Store preprocessing options
-            st.session_state['preprocessing_options'] = {
-                'scaling_method': scaling_method,
-                'encoding_method': encoding_method,
-                'test_size': test_size / 100,
-                'random_state': int(random_state),
-                'numerical_cols': numerical_cols,
-                'categorical_cols': categorical_cols
-            }
-            
-            # Apply Preprocessing Button
-            st.markdown("---")
-            
-            if not target_col:
-                st.error("⚠️ Please select a target column in 'Upload & Info' before applying preprocessing.")
-            else:
-                if st.button("🚀 Apply Preprocessing & Prepare Data", type="primary", use_container_width=True):
-                    with st.spinner("Applying preprocessing..."):
-                        try:
-                            # Step 1: Clean data based on decisions
-                            decisions = st.session_state.get('preprocessing_decisions', {})
-                            df_clean, action_log = clean_data(df, decisions)
-                            
-                            # Step 2: Apply scaling
-                            options = st.session_state.get('preprocessing_options', {})
-                            if options.get('scaling_method') and options['scaling_method'] != "None":
-                                scale_method = 'standard' if 'Standard' in options['scaling_method'] else 'minmax'
-                                # Only scale columns that still exist
-                                cols_to_scale = [c for c in options['numerical_cols'] if c in df_clean.columns]
-                                df_clean, scaler = apply_scaling(df_clean, cols_to_scale, method=scale_method)
-                                if cols_to_scale:
-                                    action_log.append(f"Applied {options['scaling_method']} to {len(cols_to_scale)} numerical columns")
-                            
-                            # Step 3: Apply encoding
-                            if options.get('encoding_method'):
-                                encode_method = 'onehot' if 'One-Hot' in options['encoding_method'] else 'ordinal'
-                                # Only encode columns that still exist
-                                cols_to_encode = [c for c in options['categorical_cols'] if c in df_clean.columns]
-                                df_clean, encoder = apply_encoding(df_clean, cols_to_encode, method=encode_method, target_col=target_col)
-                                if cols_to_encode:
-                                    action_log.append(f"Applied {options['encoding_method']} to {len(cols_to_encode)} categorical columns")
-                            
-                            # Step 4: Train-test split
-                            test_size = options.get('test_size', 0.2)
-                            random_state = options.get('random_state', 42)
-                            
-                            X_train, X_test, y_train, y_test = train_test_split_data(
-                                df_clean, target_col, test_size=test_size, random_state=random_state
-                            )
-                            
-                            action_log.append(f"Split data: {len(X_train)} training, {len(X_test)} testing samples")
-                            
-                            # Store results in session state
-                            st.session_state['df_processed'] = df_clean
-                            st.session_state['X_train'] = X_train
-                            st.session_state['X_test'] = X_test
-                            st.session_state['y_train'] = y_train
-                            st.session_state['y_test'] = y_test
-                            st.session_state['preprocessing_log'] = action_log
-                            st.session_state['preprocessing_complete'] = True
-                            
-                            # Get summary
-                            summary = get_preprocessing_summary(df, df_clean, action_log)
-                            st.session_state['preprocessing_summary'] = summary
-                            
-                            st.success("✅ Preprocessing completed successfully!")
-                            st.rerun()
-                            
-                        except Exception as e:
-                            st.error(f"❌ Error during preprocessing: {str(e)}")
-            
-            # Show preprocessing results if available
-            if st.session_state.get('preprocessing_complete'):
-                st.markdown("---")
-                st.header(" Preprocessing Results")
-                
-                summary = st.session_state.get('preprocessing_summary', {})
-                
-                col1, col2, col3, col4 = st.columns(4)
-                with col1:
-                    st.metric("Original Rows", summary.get('original_shape', (0,0))[0])
-                with col2:
-                    st.metric("Processed Rows", summary.get('processed_shape', (0,0))[0])
-                with col3:
-                    st.metric("Original Columns", summary.get('original_shape', (0,0))[1])
-                with col4:
-                    st.metric("Processed Columns", summary.get('processed_shape', (0,0))[1])
-                
-                # Show action log
-                st.subheader("📝 Action Log")
-                for action in st.session_state.get('preprocessing_log', []):
-                    st.write(f"• {action}")
-                
-                # Show train/test split info
-                st.subheader("📊 Train/Test Split")
-                col1, col2 = st.columns(2)
-                with col1:
-                    X_train = st.session_state.get('X_train')
-                    if X_train is not None:
-                        st.write(f"**Training set:** {len(X_train)} samples, {X_train.shape[1]} features")
-                with col2:
-                    X_test = st.session_state.get('X_test')
-                    if X_test is not None:
-                        st.write(f"**Test set:** {len(X_test)} samples, {X_test.shape[1]} features")
-                
-                # Preview processed data
-                st.subheader("👀 Preview Processed Data")
-                df_processed = st.session_state.get('df_processed')
-                if df_processed is not None:
-                    st.dataframe(df_processed.head(10), use_container_width=True)
-                
-                st.info(" Data is ready for modeling! Go to the 'Modeling' section to train models.")
-
-    elif options == "Modeling":
-        st.header("🤖 Model Training & Hyperparameter Optimization")
-        
-        # Check if preprocessing is complete
-        if not st.session_state.get('preprocessing_complete'):
-            st.warning("⚠️ Please complete preprocessing first in the 'Preprocessing' section.")
-            st.info("Steps: Upload data → Select target → Apply preprocessing → Then train models")
-        else:
-            # Get the preprocessed data
-            X_train = st.session_state.get('X_train')
-            X_test = st.session_state.get('X_test')
-            y_train = st.session_state.get('y_train')
-            y_test = st.session_state.get('y_test')
-            
-            st.success(f"✅ Data ready: {len(X_train)} training samples, {len(X_test)} test samples, {X_train.shape[1]} features")
-            
-            # Model Selection
-            st.subheader("📋 Select Models to Train")
-            
-            available_models = list(get_models().keys())
-            
-            col1, col2 = st.columns(2)
-            with col1:
-                select_all = st.checkbox("Select All Models", value=True)
-            
-            if select_all:
-                selected_models = available_models
-            else:
-                selected_models = st.multiselect(
-                    "Choose models:",
-                    available_models,
-                    default=["Logistic Regression", "Random Forest", "Baseline (Majority)"]
-                )
-            
-            st.caption(f"Selected: {len(selected_models)} model(s)")
-            
-            # Hyperparameter Tuning Options
-            st.subheader("⚙️ Hyperparameter Tuning Options")
-            
-            col1, col2, col3 = st.columns(3)
-            
-            with col1:
-                use_hpo = st.checkbox("Enable Hyperparameter Tuning", value=True)
-            
-            with col2:
-                if use_hpo:
-                    search_type = st.selectbox(
-                        "Search Strategy:",
-                        ["Grid Search", "Randomized Search"],
-                        help="Grid Search is exhaustive, Randomized Search is faster"
-                    )
-                else:
-                    search_type = "Grid Search"
-                    st.caption("Using default parameters")
-            
-            with col3:
-                cv_folds = st.selectbox(
-                    "Cross-Validation Folds:",
-                    [3, 5, 10],
-                    index=1,
-                    help="Number of CV folds for hyperparameter tuning"
-                )
-            
-            # Class imbalance handling
-            st.subheader("⚖️ Class Imbalance Handling")
-            use_class_weights = st.checkbox(
-                "Use Class Weights (for imbalanced data)",
-                value=False,
-                help="Automatically adjusts weights inversely proportional to class frequencies"
-            )
-            
-            # Show hyperparameter grids if HPO enabled
-            if use_hpo:
-                with st.expander("🔍 View Hyperparameter Search Spaces"):
-                    param_grids = get_hyperparameter_grids()
-                    for model_name in selected_models:
-                        if model_name in param_grids and param_grids[model_name]:
-                            st.write(f"**{model_name}:**")
-                            st.json(param_grids[model_name])
-                        elif model_name == "Baseline":
-                            st.write(f"**{model_name}:** No hyperparameters (baseline model)")
-            
-            # Train Models Button
-            st.markdown("---")
-            
-            if not selected_models:
-                st.error("Please select at least one model to train.")
-            else:
-                if st.button("🚀 Train Models", type="primary", use_container_width=True):
-                    with st.spinner("Training models... This may take a few minutes."):
-                        try:
-                            # Convert search type
-                            search_method = "grid" if "Grid" in search_type else "random"
-                            
-                            # Train all selected models
-                            results = train_all_models(
-                                X_train=X_train,
-                                y_train=y_train,
-                                X_test=X_test,
-                                y_test=y_test,
-                                use_hyperparameter_tuning=use_hpo,
-                                search_type=search_method,
-                                cv=cv_folds,
-                                selected_models=selected_models,
-                                use_class_weights=use_class_weights
-                            )
-                            
-                            # Store results in session state
-                            st.session_state['model_results'] = results
-                            st.session_state['training_complete'] = True
-                            
-                            st.success("✅ Model training completed!")
-                            st.rerun()
-                            
-                        except Exception as e:
-                            st.error(f"❌ Error during training: {str(e)}")
-                            import traceback
-                            st.code(traceback.format_exc())
-            
-            # Show results if training is complete
-            if st.session_state.get('training_complete'):
-                results = st.session_state.get('model_results', {})
-                
-                st.markdown("---")
-                st.header("📊 Training Results")
-                
-                # Results comparison table
-                st.subheader("🏆 Model Comparison")
-                results_df = get_results_dataframe(results)
-                st.dataframe(results_df, use_container_width=True)
-                
-                # Highlight best model
-                best_name, best_result = get_best_model(results, metric="f1_score")
-                if best_name:
-                    st.success(f"🥇 **Best Model (by F1-Score): {best_name}** with F1={best_result['f1_score']:.4f}")
-                
-                # Download results as CSV
-                csv = results_df.to_csv(index=False)
-                st.download_button(
-                    label="📥 Download Results as CSV",
-                    data=csv,
-                    file_name="model_comparison_results.csv",
-                    mime="text/csv"
-                )
-                
-                # Detailed results for each model
-                st.subheader("📈 Detailed Model Results")
-                
-                model_tabs = st.tabs(list(results.keys()))
-                
-                for idx, (model_name, result) in enumerate(results.items()):
-                    with model_tabs[idx]:
-                        col1, col2 = st.columns(2)
-                        
-                        with col1:
-                            # Metrics
-                            st.write("**Performance Metrics:**")
-                            metrics_df = pd.DataFrame({
-                                "Metric": ["Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC"],
-                                "Value": [
-                                    f"{result['accuracy']:.4f}",
-                                    f"{result['precision']:.4f}",
-                                    f"{result['recall']:.4f}",
-                                    f"{result['f1_score']:.4f}",
-                                    f"{result['roc_auc']:.4f}" if result['roc_auc'] else "N/A"
-                                ]
-                            })
-                            st.dataframe(metrics_df, use_container_width=True, hide_index=True)
-                            
-                            # Best hyperparameters
-                            if result.get('tuning_performed') and result.get('best_params'):
-                                st.write("**Best Hyperparameters:**")
-                                st.json(result['best_params'])
-                            
-                            # Training info
-                            st.write(f"**Training Time:** {result['training_time']:.2f} seconds")
-                            if result.get('cv_score'):
-                                st.write(f"**CV Score (F1):** {result['cv_score']:.4f}")
-                        
-                        with col2:
-                            # Confusion Matrix
-                            if 'confusion_matrix' in result and result['confusion_matrix'] is not None:
-                                st.write("**Confusion Matrix:**")
-                                fig, ax = plt.subplots(figsize=(6, 4))
-                                cm = result['confusion_matrix']
-                                sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax)
-                                ax.set_xlabel('Predicted')
-                                ax.set_ylabel('Actual')
-                                ax.set_title(f'{model_name} - Confusion Matrix')
-                                st.pyplot(fig)
-                                plt.close()
-                            else:
-                                st.warning("Confusion matrix not available for this model.")
-                        
-                        # ROC Curve (if available)
-                        if result.get('fpr') is not None and result.get('tpr') is not None:
-                            st.write("**ROC Curve:**")
-                            fig, ax = plt.subplots(figsize=(6, 4))
-                            ax.plot(result['fpr'], result['tpr'], 
-                                   label=f'ROC (AUC = {result["roc_auc"]:.4f})')
-                            ax.plot([0, 1], [0, 1], 'k--', label='Random')
-                            ax.set_xlabel('False Positive Rate')
-                            ax.set_ylabel('True Positive Rate')
-                            ax.set_title(f'{model_name} - ROC Curve')
-                            ax.legend()
-                            st.pyplot(fig)
-                            plt.close()
-                
-                # Metrics comparison charts
-                st.subheader("📊 Visual Comparison")
-                
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    # Bar chart of F1 scores
-                    fig, ax = plt.subplots(figsize=(8, 5))
-                    models_sorted = results_df.sort_values('F1-Score', ascending=True)
-                    colors = ['green' if m == best_name else 'steelblue' for m in models_sorted['Model']]
-                    ax.barh(models_sorted['Model'], models_sorted['F1-Score'], color=colors)
-                    ax.set_xlabel('F1-Score')
-                    ax.set_title('Model Comparison by F1-Score')
-                    ax.set_xlim(0, 1)
-                    for i, v in enumerate(models_sorted['F1-Score']):
-                        ax.text(v + 0.01, i, f'{v:.3f}', va='center')
-                    st.pyplot(fig)
-                    plt.close()
-                
-                with col2:
-                    # Grouped bar chart of all metrics
-                    fig, ax = plt.subplots(figsize=(8, 5))
-                    x = np.arange(len(results_df))
-                    width = 0.2
-                    
-                    ax.bar(x - 1.5*width, results_df['Accuracy'], width, label='Accuracy')
-                    ax.bar(x - 0.5*width, results_df['Precision'], width, label='Precision')
-                    ax.bar(x + 0.5*width, results_df['Recall'], width, label='Recall')
-                    ax.bar(x + 1.5*width, results_df['F1-Score'], width, label='F1-Score')
-                    
-                    ax.set_ylabel('Score')
-                    ax.set_title('All Metrics by Model')
-                    ax.set_xticks(x)
-                    ax.set_xticklabels(results_df['Model'], rotation=45, ha='right')
-                    ax.legend(loc='lower right')
-                    ax.set_ylim(0, 1)
-                    plt.tight_layout()
-                    st.pyplot(fig)
-                    plt.close()
-                
-                st.info("✅ Training complete! Go to 'Results' section for the final summary and report generation.")
-
-    elif options == "Results":
-        st.header("📋 Results & Report Generation")
-        
-        # Check if training is complete
-        if not st.session_state.get('training_complete'):
-            st.warning("⚠️ No training results available. Please complete the following steps first:")
-            st.info("""
-            1. **Upload & Info**: Upload your dataset and select target column
-            2. **EDA**: Review exploratory data analysis
-            3. **Preprocessing**: Apply data preprocessing
-            4. **Modeling**: Train and evaluate models
-            """)
-        else:
-            # Get all data for report
-            model_results = st.session_state.get('model_results', {})
-            best_model_name, best_result = get_best_model(model_results, metric="f1_score")
-            
-            # Store best model name in session for report
-            st.session_state['best_model_name'] = best_model_name
-            
-            # Executive Summary
-            st.subheader("🏆 Executive Summary")
-            
-            if best_model_name and best_result:
-                col1, col2, col3, col4 = st.columns(4)
-                
-                with col1:
-                    st.metric("Best Model", best_model_name)
-                with col2:
-                    st.metric("Accuracy", f"{best_result.get('accuracy', 0):.2%}")
-                with col3:
-                    st.metric("F1-Score", f"{best_result.get('f1_score', 0):.4f}")
-                with col4:
-                    roc = best_result.get('roc_auc')
-                    st.metric("ROC-AUC", f"{roc:.4f}" if roc else "N/A")
-                
-                st.success(f"🎯 **Recommendation**: Deploy **{best_model_name}** for production use based on highest F1-Score.")
-            
-            st.markdown("---")
-            
-            # Dataset Summary
-            st.subheader("📊 Dataset Summary")
-            
-            df = st.session_state.get('df')
-            target_col = st.session_state.get('target_col')
-            
-            if df is not None:
-                col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.metric("Total Samples", len(df))
-                with col2:
-                    st.metric("Total Features", len(df.columns) - 1 if target_col else len(df.columns))
-                with col3:
-                    st.metric("Target Column", target_col or "N/A")
-                
-                if target_col:
-                    st.write("**Class Distribution:**")
-                    class_dist = df[target_col].value_counts()
-                    col1, col2 = st.columns([1, 2])
-                    with col1:
-                        st.dataframe(class_dist, use_container_width=True)
-                    with col2:
-                        fig, ax = plt.subplots(figsize=(6, 3))
-                        class_dist.plot(kind='bar', ax=ax, color='steelblue')
-                        ax.set_title('Class Distribution')
-                        ax.set_ylabel('Count')
-                        plt.xticks(rotation=45)
-                        plt.tight_layout()
-                        st.pyplot(fig)
-                        plt.close()
-            
-            st.markdown("---")
-            
-            # Preprocessing Summary
-            st.subheader("🔧 Preprocessing Summary")
-            
-            preprocessing_summary = st.session_state.get('preprocessing_summary')
-            if preprocessing_summary:
-                col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.metric("Original Shape", str(preprocessing_summary.get('original_shape', 'N/A')))
-                with col2:
-                    st.metric("Processed Shape", str(preprocessing_summary.get('processed_shape', 'N/A')))
-                with col3:
-                    st.metric("Actions Taken", preprocessing_summary.get('actions_taken', 0))
-                
-                if 'action_log' in preprocessing_summary and preprocessing_summary['action_log']:
-                    with st.expander("📝 View Preprocessing Actions"):
-                        for i, action in enumerate(preprocessing_summary['action_log'], 1):
-                            st.write(f"{i}. {action}")
-            else:
-                st.info("Preprocessing summary not available.")
-            
-            st.markdown("---")
-            
-            # Model Comparison Summary
-            st.subheader("🤖 Model Comparison Summary")
-            
-            if model_results:
-                results_df = get_results_dataframe(model_results)
-                st.dataframe(results_df, use_container_width=True)
-                
-                # Visual comparison
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    fig, ax = plt.subplots(figsize=(8, 5))
-                    models_sorted = results_df.sort_values('F1-Score', ascending=True)
-                    colors = ['#27ae60' if m == best_model_name else '#3498db' for m in models_sorted['Model']]
-                    bars = ax.barh(models_sorted['Model'], models_sorted['F1-Score'], color=colors)
-                    ax.set_xlabel('F1-Score')
-                    ax.set_title('Model Ranking by F1-Score')
-                    ax.set_xlim(0, 1)
-                    for i, (bar, val) in enumerate(zip(bars, models_sorted['F1-Score'])):
-                        ax.text(val + 0.01, bar.get_y() + bar.get_height()/2, 
-                               f'{val:.3f}', va='center', fontsize=9)
-                    plt.tight_layout()
-                    st.pyplot(fig)
-                    plt.close()
-                
-                with col2:
-                    # Radar/spider chart style comparison for top 3
-                    top3 = results_df.head(3)
-                    fig, ax = plt.subplots(figsize=(8, 5))
-                    
-                    x = np.arange(len(top3))
-                    width = 0.2
-                    
-                    ax.bar(x - 1.5*width, top3['Accuracy'], width, label='Accuracy', color='#3498db')
-                    ax.bar(x - 0.5*width, top3['Precision'], width, label='Precision', color='#e74c3c')
-                    ax.bar(x + 0.5*width, top3['Recall'], width, label='Recall', color='#2ecc71')
-                    ax.bar(x + 1.5*width, top3['F1-Score'], width, label='F1-Score', color='#9b59b6')
-                    
-                    ax.set_ylabel('Score')
-                    ax.set_title('Top 3 Models - All Metrics')
-                    ax.set_xticks(x)
-                    ax.set_xticklabels(top3['Model'], rotation=15, ha='right')
-                    ax.legend(loc='lower right')
-                    ax.set_ylim(0, 1.1)
-                    plt.tight_layout()
-                    st.pyplot(fig)
-                    plt.close()
-            
-            st.markdown("---")
-            
-            # Report Generation
-            st.subheader("📄 Generate Report")
-            
-            st.write("Generate a comprehensive report of the entire AutoML pipeline.")
-            
-            col1, col2 = st.columns(2)
-            
-            # Prepare report data
-            report_data = get_report_data_from_session(st.session_state)
-            
-            # Ensure EDA summary is available (compute if not already done)
-            if report_data.get('eda_summary') is None and df is not None:
-                eda_summary = {
-                    'missing_values': {},
-                    'outliers': {},
-                    'correlations': [],
-                    'numerical_stats': {},
-                    'categorical_stats': {},
-                    'data_types': {}
-                }
-                
-                # Missing values
-                missing = df.isnull().sum()
-                for col in missing[missing > 0].index:
-                    eda_summary['missing_values'][col] = {
-                        'count': int(missing[col]),
-                        'percentage': round(missing[col] / len(df) * 100, 2)
-                    }
-                
-                # Outliers detection
-                numerical_cols = df.select_dtypes(include=['number']).columns.tolist()
-                for col in numerical_cols:
-                    Q1 = df[col].quantile(0.25)
-                    Q3 = df[col].quantile(0.75)
-                    IQR = Q3 - Q1
-                    outliers = ((df[col] < Q1 - 1.5 * IQR) | (df[col] > Q3 + 1.5 * IQR)).sum()
-                    if outliers > 0:
-                        eda_summary['outliers'][col] = int(outliers)
-                
-                # Correlation analysis (top correlated pairs)
-                if len(numerical_cols) > 1:
-                    corr_matrix = df[numerical_cols].corr()
-                    for i in range(len(numerical_cols)):
-                        for j in range(i+1, len(numerical_cols)):
-                            corr_val = corr_matrix.iloc[i, j]
-                            if abs(corr_val) > 0.5:  # Only show significant correlations
-                                eda_summary['correlations'].append({
-                                    'feature1': numerical_cols[i],
-                                    'feature2': numerical_cols[j],
-                                    'correlation': round(corr_val, 3)
-                                })
-                
-                # Numerical statistics
-                for col in numerical_cols:
-                    eda_summary['numerical_stats'][col] = {
-                        'mean': round(df[col].mean(), 2),
-                        'std': round(df[col].std(), 2),
-                        'min': round(df[col].min(), 2),
-                        'max': round(df[col].max(), 2)
-                    }
-                
-                # Categorical statistics
-                categorical_cols = df.select_dtypes(include=['object', 'category']).columns.tolist()
-                for col in categorical_cols:
-                    eda_summary['categorical_stats'][col] = {
-                        'unique_values': int(df[col].nunique()),
-                        'most_common': str(df[col].mode().iloc[0]) if len(df[col].mode()) > 0 else 'N/A',
-                        'most_common_count': int(df[col].value_counts().iloc[0]) if len(df[col].value_counts()) > 0 else 0
-                    }
-                
-                # Data types summary
-                eda_summary['data_types'] = {
-                    'numerical': len(numerical_cols),
-                    'categorical': len(categorical_cols),
-                    'total_features': len(df.columns)
-                }
-                
-                report_data['eda_summary'] = eda_summary
-            
-            # Ensure issues are available (detect if not already done)
-            issues_detected = st.session_state.get('issues_detected', [])
-            if not issues_detected and df is not None and target_col:
-                all_issues = detect_issues(df, target_col)
-                for issue_type, issues in all_issues.items():
-                    if isinstance(issues, list):
-                        issues_detected.extend(issues)
-                    elif issues is not None:
-                        issues_detected.append(issues)
-            report_data['issues_detected'] = issues_detected
-            report_data['best_model_name'] = best_model_name
-            
-            with col1:
-                st.write("**📥 Download PDF Report**")
-                st.caption("Comprehensive PDF report with all pipeline details")
-                
-                try:
-                    pdf_bytes = generate_pdf_report(**report_data)
-                    st.download_button(
-                        label="📄 Download PDF Report",
-                        data=pdf_bytes,
-                        file_name="automl_classification_report.pdf",
-                        mime="application/pdf",
-                        use_container_width=True
-                    )
+                        st.error("Sample dataset not found.")
                 except Exception as e:
-                    st.error(f"Error generating PDF: {str(e)}")
-                    st.info("Try installing fpdf: pip install fpdf")
+                    st.error(f"Error loading sample: {e}")
+
+        if st.session_state.df is not None:
+            st.markdown("### Dataset Overview")
+            st.write(f"Shape: {st.session_state.df.shape}")
+            st.dataframe(st.session_state.df.head())
             
+            # Target Selection
+            cols = st.session_state.df.columns.tolist()
+            target = st.selectbox("Select Target Column", cols, index=len(cols)-1)
+            st.session_state.target_col = target
+
+    def render_eda_section(self):
+        if st.session_state.df is None:
+            st.warning("Please load a dataset first.")
+            return
+
+        st.header("Exploratory Data Analysis")
+        df = st.session_state.df
+        
+        tabs = st.tabs(["Overview", "Distributions", "Correlations", "Missing/Outliers"])
+        
+        with tabs[0]:
+            show_basic_info(df)
+            if hasattr(st.session_state, 'target_col'):
+                st.subheader("Target Distribution")
+                show_class_distribution(df, st.session_state.target_col)
+
+        with tabs[1]:
+            plot_distributions(df)
+            
+        with tabs[2]:
+            plot_correlation(df)
+            
+        with tabs[3]:
+            col1, col2 = st.columns(2)
+            with col1:
+                st.subheader("Missing Values")
+                analyze_missing_values(df)
             with col2:
-                st.write("**🌐 Download HTML Report**")
-                st.caption("Interactive HTML report for web viewing")
-                
-                try:
-                    html_content = generate_html_report(**report_data)
-                    st.download_button(
-                        label="🌐 Download HTML Report",
-                        data=html_content,
-                        file_name="automl_classification_report.html",
-                        mime="text/html",
-                        use_container_width=True
-                    )
-                except Exception as e:
-                    st.error(f"Error generating HTML: {str(e)}")
-            
-            st.markdown("---")
-            
-            # Best Model Details
-            st.subheader("🎯 Best Model Details")
-            
-            if best_model_name and best_result:
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    st.write("**Performance Metrics:**")
-                    metrics_data = {
-                        "Metric": ["Accuracy", "Precision", "Recall", "F1-Score", "ROC-AUC", "Training Time"],
-                        "Value": [
-                            f"{best_result.get('accuracy', 0):.4f}",
-                            f"{best_result.get('precision', 0):.4f}",
-                            f"{best_result.get('recall', 0):.4f}",
-                            f"{best_result.get('f1_score', 0):.4f}",
-                            f"{best_result.get('roc_auc', 0):.4f}" if best_result.get('roc_auc') else "N/A",
-                            f"{best_result.get('training_time', 0):.2f}s"
-                        ]
-                    }
-                    st.dataframe(pd.DataFrame(metrics_data), use_container_width=True, hide_index=True)
+                st.subheader("Outliers")
+                detect_outliers(df)
+
+    def render_preprocessing_section(self):
+        if st.session_state.df is None:
+            st.warning("Please load a dataset first.")
+            return
+
+        st.header("Data Preprocessing")
+        df = st.session_state.df
+        target_col = st.session_state.get('target_col')
+
+        if not target_col:
+            st.error("Please select a target column in the Upload section.")
+            return
+
+        # 1. Inspection
+        inspector = DataQualityInspector(df, target_col)
+        issues = inspector.run_all_checks()
+        
+        if not issues:
+             st.info("No significant data quality issues found.")
+        
+        # Display Issues
+        decisions = {}
+        
+        # Missing Values
+        miss = issues['missing_values']
+        if miss:
+            st.subheader("Missing Values")
+            decisions['missing_values'] = {}
+            for m in miss:
+                with st.expander(f"{m['column']} ({m['severity']}) - {m['description']}"):
+                    st.write(f"Suggestion: {m['suggested_fix']}")
+                    opts = ["No action", "Drop column", "Drop rows with missing", "Impute with mean", "Impute with median", "Impute with mode"]
+                    # Smart default
+                    def_idx = 0
+                    if m['suggested_fix'] == 'drop_column': def_idx = 1
+                    elif m['suggested_fix'] == 'impute_median': def_idx = 4
+                    elif m['suggested_fix'] == 'impute_mode': def_idx = 5
                     
-                    if best_result.get('best_params'):
-                        st.write("**Optimized Hyperparameters:**")
-                        st.json(best_result['best_params'])
-                
-                with col2:
-                    if best_result.get('confusion_matrix') is not None:
-                        st.write("**Confusion Matrix:**")
-                        fig, ax = plt.subplots(figsize=(6, 4))
-                        cm = best_result['confusion_matrix']
-                        sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax)
-                        ax.set_xlabel('Predicted')
-                        ax.set_ylabel('Actual')
-                        ax.set_title(f'{best_model_name} - Confusion Matrix')
-                        st.pyplot(fig)
-                        plt.close()
+                    decisions['missing_values'][m['column']] = st.selectbox(
+                        f"Action for {m['column']}", opts, index=def_idx, key=f"miss_{m['column']}"
+                    )
+
+        # Outliers
+        outs = issues['outliers']
+        if outs:
+            st.subheader("Outliers")
+            decisions['outliers'] = {}
+            for o in outs:
+                with st.expander(f"{o['column']} ({o['severity']}) - {o['description']}"):
+                    st.write(f"Suggestion: {o['suggested_fix']}")
+                    opts = ["No action", "Remove outlier rows", "Cap at bounds"]
+                    def_idx = 0
+                    if o['suggested_fix'] == 'remove': def_idx = 1
+                    elif o['suggested_fix'] == 'cap': def_idx = 2
+                    
+                    action = st.selectbox(f"Action for {o['column']}", opts, index=def_idx, key=f"out_{o['column']}")
+                    decisions['outliers'][o['column']] = {
+                        "action": action, 
+                        "lower_bound": o['details'].get('lower_bound'),
+                        "upper_bound": o['details'].get('upper_bound')
+                    }
+
+        # Apply Button
+        st.divider()
+        col1, col2 = st.columns(2)
+        with col1:
+            scale_opt = st.checkbox("Apply Standard Scaling", value=True)
+        with col2:
+            encode_opt = st.checkbox("Apply One-Hot Encoding", value=True)
             
-            st.markdown("---")
-            
-            # Recommendations
-            st.subheader("💡 Recommendations")
-            
-            if best_model_name and best_result:
-                f1 = best_result.get('f1_score', 0)
+        if st.button("Apply Preprocessing", type="primary"):
+            try:
+                processor = DataPreprocessor(df)
                 
-                if f1 >= 0.9:
-                    st.success("🌟 **Excellent Performance!** The model is ready for deployment.")
-                    recommendation = "The model shows excellent predictive performance. Consider deploying with monitoring."
-                elif f1 >= 0.8:
-                    st.info("✅ **Good Performance!** The model can be deployed with monitoring.")
-                    recommendation = "The model shows good performance. Deploy with regular monitoring for drift."
-                elif f1 >= 0.7:
-                    st.warning("⚠️ **Acceptable Performance.** Consider improvements before deployment.")
-                    recommendation = "The model shows acceptable performance. Consider feature engineering or collecting more data."
-                else:
-                    st.error("❌ **Performance Needs Improvement.** Review data and features.")
-                    recommendation = "The model performance is below expectations. Review data quality, features, and consider alternative approaches."
+                # Clean
+                df_clean = processor.apply_cleaning(decisions)
                 
-                st.write(recommendation)
+                # Scale
+                if scale_opt:
+                    df_clean, _ = processor.apply_scaling(df_clean)
+                    processor.log.append("Applied Standard Scaling")
+                    
+                # Encode
+                if encode_opt:
+                    df_clean, _ = processor.apply_encoding(df_clean, target_col=target_col)
+                    processor.log.append("Applied One-Hot Encoding")
+
+                # Split
+                X_train, X_test, y_train, y_test = split_data(
+                    df_clean, target_col, test_size=config.TEST_SIZE, random_state=config.RANDOM_SEED
+                )
+
+                # Store state
+                st.session_state.processed_data = {
+                    "X_train": X_train, "X_test": X_test, 
+                    "y_train": y_train, "y_test": y_test,
+                    "df_clean": df_clean
+                }
+                st.session_state.processing_log = processor.log
+                st.success("Preprocessing Complete")
+                st.rerun()
                 
-                st.write("**Next Steps:**")
-                st.markdown("""
-                1. ✅ Validate the model on new, unseen data
-                2. 📊 Monitor model performance in production
-                3. 🔄 Consider periodic retraining with new data
-                4. 📝 Document model decisions for stakeholders
-                5. 🔒 Implement appropriate model governance
-                """)
+            except Exception as e:
+                st.error(f"Preprocessing failed: {e}")
+
+        if 'processed_data' in st.session_state:
+            st.success("Data is ready for modeling.")
+            with st.expander("Processing Log"):
+                for line in st.session_state.processing_log:
+                    st.write(f"- {line}")
+
+    def render_modeling_section(self):
+        if 'processed_data' not in st.session_state:
+            st.warning("Please complete preprocessing first.")
+            return
+
+        st.header("Model Training")
+        data = st.session_state.processed_data
+        
+        # Model Selection
+        avail_models = list(self.trainer.models.keys()) # From initialized trainer
+        selected = st.multiselect("Select Models", avail_models, default=avail_models)
+        
+        do_tuning = st.checkbox("Enable Hyperparameter Tuning", value=False) # Default to false for speed in this demo
+        
+        if st.button("Train Models", type="primary"):
+            with st.spinner("Training models..."):
+                results = self.trainer.train_and_evaluate(
+                    data['X_train'], data['y_train'], 
+                    data['X_test'], data['y_test'],
+                    selected_models=selected,
+                    use_tuning=do_tuning
+                )
+                st.session_state.model_results = results
+                st.success("Training Complete")
+        
+        if 'model_results' in st.session_state:
+            res_df = get_results_df(st.session_state.model_results)
+            st.subheader("Results Summary")
+            st.dataframe(res_df, use_container_width=True)
+
+    def render_results_section(self):
+        if 'model_results' not in st.session_state:
+            st.warning("No models trained yet.")
+            return
+
+        st.header("Detailed Results")
+        results = st.session_state.model_results
+        
+        for name, model_data in results.items():
+            with st.expander(f"{name} Results"):
+                m = model_data.metrics
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Accuracy", f"{m.accuracy:.4f}")
+                c2.metric("F1 Score", f"{m.f1_score:.4f}")
+                c3.metric("Precision", f"{m.precision:.4f}")
+                
+                if m.classification_report:
+                    st.text("Classification Report:")
+                    st.json(m.classification_report) # Cleaner than raw text
 
 if __name__ == "__main__":
-    main()
+    app = AutoMLApp()
+    app.run()
