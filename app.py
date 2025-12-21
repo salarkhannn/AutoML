@@ -1530,7 +1530,7 @@ def main():
             text-align: center;
             font-size: 3rem;
             font-weight: 700;
-            color: #1e293b;
+            color: #f8fafc;
             margin-bottom: 2rem;
         }
         
@@ -1549,28 +1549,27 @@ def main():
             display: none;
         }
         
-        /* Remove border from chat input (st.chat_input) */
+        /* Remove default chat input styling */
         div[data-testid="stChatInput"] {
              background-color: transparent !important;
         }
 
         div[data-testid="stChatInput"] > div {
-             border: 2px solid #475569 !important; /* Dark grey border */
-             border-radius: 12px !important; /* Less rounded */
-             background-color: #1e293b !important; /* Dark background */
-             box-shadow: none !important;
+             border: 1px solid #334155 !important;
+             border-radius: 20px !important;
+             background-color: #1e293b !important;
+             box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1) !important;
         }
         
         div[data-testid="stChatInput"] textarea {
             background-color: transparent !important;
             border: none !important;
-            color: #ffffff !important; /* White text */
-            caret-color: #ffffff !important;
+            color: #f8fafc !important;
         }
         
         div[data-testid="stChatInput"] > div:focus-within {
-            border: none !important;
-            box-shadow: none !important;
+            border: 1px solid #3b82f6 !important;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.3) !important;
         }
         </style>
         """, unsafe_allow_html=True)
@@ -1583,12 +1582,6 @@ def main():
             1. Go to **Upload & Data Info** section
             2. Upload a CSV file or load the sample dataset
             3. Return here to start analyzing your data with AI
-            
-            ### What you can do with Data Insights Chat:
-            - Ask questions about your dataset (e.g., "What columns do I have?")
-            - Request visualizations (e.g., "Show me a correlation heatmap")
-            - Get statistical insights (e.g., "Which features have missing values?")
-            - Analyze relationships (e.g., "Compare feature X vs Y")
             """)
         else:
             df = st.session_state['df']
@@ -1611,131 +1604,174 @@ def main():
                 st.session_state['dataset_context'] = st.session_state['chat_assistant'].prepare_dataset_context(df)
                 st.session_state['last_df_shape'] = df.shape
             
-            # Chat Interface Logic
+            # Main Chat Interface
             
+            # Header with Clear Button
+            col1, col2 = st.columns([6, 1])
+            with col1:
+                st.subheader("AI Assistant for your data")
+            with col2:
+                if st.button("Clear Chat", use_container_width=True, type="secondary"):
+                    st.session_state['chat_history'] = []
+                    st.rerun()
+
+            # Empty State
             if len(st.session_state['chat_history']) == 0:
-                # Empty state - Centered Title
-                
-                # Vertical spacer to center content roughly in viewport
                 st.write("")
                 st.write("")
-                st.write("")
-                
-                # Centered Title
                 st.markdown('<h1 class="chat-title">Talk to your data</h1>', unsafe_allow_html=True)
-                
-                st.write("")
                 st.write("")
                 
-                # CSS to center the sticky chat input when in empty state
+                # Suggested Questions Pills
                 st.markdown("""
-                <style>
-                div[data-testid="stChatInput"] {
-                    position: relative !important;
-                    margin-top: 10vh !important;
-                    width: 70% !important;
-                    margin-left: auto !important;
-                    margin-right: auto !important;
-                    bottom: auto !important;
-                    left: auto !important;
-                    transform: none !important;
-                }
-                
-                @media (max-width: 768px) {
-                    div[data-testid="stChatInput"] {
-                        width: 90% !important;
+                    <style>
+                    div.stButton > button:first-child {
+                        border-radius: 20px;
+                        border: 1px solid #334155;
+                        background-color: #1e293b;
+                        color: #f8fafc;
+                        font-weight: 500;
                     }
-                }
-                </style>
+                    div.stButton > button:hover {
+                        border-color: #3b82f6;
+                        color: #3b82f6;
+                        background-color: #0f172a;
+                    }
+                    </style>
                 """, unsafe_allow_html=True)
-            
-            else:
-                # Active Chat State
                 
-                # Title at top
-                st.header("Talk to your data")
+                col1, col2, col3 = st.columns(3)
+                suggestions = [
+                    "Show data summary", 
+                    "Check for missing values", 
+                    "Plot correlation heatmap"
+                ]
                 
-                # Clear chat button
-                col1, col2 = st.columns([6, 1])
+                selected_suggestion = None
+                with col1:
+                    if st.button(suggestions[0], use_container_width=True):
+                        selected_suggestion = suggestions[0]
                 with col2:
-                    if st.button("Clear Chat", use_container_width=True):
-                        st.session_state['chat_history'] = []
-                        st.rerun()
+                    if st.button(suggestions[1], use_container_width=True):
+                        selected_suggestion = suggestions[1]
+                with col3:
+                    if st.button(suggestions[2], use_container_width=True):
+                        selected_suggestion = suggestions[2]
                 
-                # Display chat history
-                chat_container = st.container()
-                
-                with chat_container:
-                    for i, message in enumerate(st.session_state['chat_history']):
-                        role = message['role']
-                        content = message['content']
-                        
-                        if role == 'user':
-                            # User message - right aligned
-                            st.markdown(
-                                f'<div style="display: flex; justify-content: flex-end; margin: 10px 0;">'
-                                f'<div style="background-color: #1e293b; color: white; padding: 10px 15px; border-radius: 15px; max-width: 80%; text-align: left;">'
-                                f'{content}'
-                                f'</div>'
-                                f'</div>',
-                                unsafe_allow_html=True
+                if selected_suggestion:
+                    # Add user message to history
+                    st.session_state['chat_history'].append({
+                        'role': 'user',
+                        'content': selected_suggestion
+                    })
+                    
+                    # Get AI response immediately
+                    with st.spinner("Thinking..."):
+                        try:
+                            response = st.session_state['chat_assistant'].chat(
+                                selected_suggestion,
+                                st.session_state['chat_history'][:-1],
+                                st.session_state['dataset_context']
                             )
-                        else:
-                            # Assistant message
                             
-                            # Extract and display code blocks separately
-                            code_blocks = st.session_state['chat_assistant'].extract_code_from_response(content)
+                            st.session_state['chat_history'].append({
+                                'role': 'assistant',
+                                'content': response
+                            })
                             
-                            # Display the text content (without code blocks)
-                            text_content = content
+                        except Exception as e:
+                            st.error(f"Error: {str(e)}")
+                            st.session_state['chat_history'].pop()
+                            
+                    st.rerun()
+
+            # Display Chat History
+            for message in st.session_state['chat_history']:
+                role = message['role']
+                content = message['content']
+                
+                if role == "user":
+                    # User message - right aligned, no emoji
+                    st.markdown(
+                        f'<div style="display: flex; justify-content: flex-end; margin: 10px 0;">'
+                        f'<div style="background-color: #1e293b; color: #f8fafc; padding: 10px 15px; border-radius: 15px; max-width: 80%; text-align: left; border: 1px solid #334155;">'
+                        f'{content}'
+                        f'</div>'
+                        f'</div>',
+                        unsafe_allow_html=True
+                    )
+                else:
+                    # Assistant message - no emoji avatar
+                    with st.chat_message("assistant"):
+                        # Extract and display code blocks separately
+                        code_blocks = st.session_state['chat_assistant'].extract_code_from_response(content)
+                        
+                        # Display the text content (without code blocks)
+                        text_content = content
+                        for code in code_blocks:
+                            text_content = text_content.replace(f'```python\n{code}```', '')
+                        
+                        if text_content.strip():
+                            st.markdown(text_content)
+                        
+                        # Execute and display visualizations
+                        if code_blocks:
                             for code in code_blocks:
-                                text_content = text_content.replace(f'```python\n{code}```', '')
-                            
-                            if text_content.strip():
-                                st.markdown(text_content)
-                            
-                            # Execute and display visualizations
-                            if code_blocks:
-                                for j, code in enumerate(code_blocks):
-                                    with st.expander("View Code", expanded=False):
-                                        st.code(code, language="python")
-                                    
-                                    # Try to execute the code
-                                    success, result = st.session_state['chat_assistant'].execute_visualization_code(code, df)
-                                    
-                                    if success:
-                                        st.plotly_chart(result, use_container_width=True)
-                                    else:
-                                        st.error(f"Failed to generate visualization: {result}")
-                            
-                            st.markdown("<br>", unsafe_allow_html=True)
+                                with st.expander("View Code", expanded=False):
+                                    st.code(code, language="python")
+                                
+                                # Try to execute the code
+                                success, result = st.session_state['chat_assistant'].execute_visualization_code(code, df)
+                                
+                                if success:
+                                    st.plotly_chart(result, use_container_width=True)
+                                else:
+                                    st.error(f"Failed to generate visualization: {result}")
             
-            # Input is always st.chat_input
-            if user_input := st.chat_input("Type a message..."):
+            # User Input
+            if prompt := st.chat_input("Ask something about your data..."):
+                # Add user message to history
                 st.session_state['chat_history'].append({
-                    'role': 'user',
-                    'content': user_input
+                    "role": "user",
+                    "content": prompt
                 })
                 
-                # Get AI response
-                with st.spinner("Thinking..."):
-                    try:
-                        response = st.session_state['chat_assistant'].chat(
-                            user_input,
-                            st.session_state['chat_history'][:-1],
-                            st.session_state['dataset_context']
-                        )
-                        
-                        st.session_state['chat_history'].append({
-                            'role': 'assistant',
-                            'content': response
-                        })
-                        
-                        st.rerun()
-                        
-                    except Exception as e:
-                        st.error(f"Error: {str(e)}")
-                        st.session_state['chat_history'].pop()
+                # Display user message immediately using custom HTML
+                st.markdown(
+                    f'<div style="display: flex; justify-content: flex-end; margin: 10px 0;">'
+                    f'<div style="background-color: #1e293b; color: #f8fafc; padding: 10px 15px; border-radius: 15px; max-width: 80%; text-align: left; border: 1px solid #334155;">'
+                    f'{prompt}'
+                    f'</div>'
+                    f'</div>',
+                    unsafe_allow_html=True
+                )
+                
+                # Generate and display assistant response
+                with st.chat_message("assistant"):
+                    with st.spinner("Thinking..."):
+                        try:
+                            response = st.session_state['chat_assistant'].chat(
+                                prompt,
+                                st.session_state['chat_history'][:-1],
+                                st.session_state['dataset_context']
+                            )
+                            
+                            # Add assistant response to history
+                            st.session_state['chat_history'].append({
+                                "role": "assistant",
+                                "content": response
+                            })
+                            
+                            # Rerun to update the UI with proper formatting from the loop above
+                            # (This ensures the code blocks and charts are rendered correctly using the main loop logic 
+                            # which handles the parsing, rather than duplicating all that rendering logic here)
+                            st.rerun()
+                            
+                        except Exception as e:
+                            st.error(f"Error: {str(e)}")
+                            # Remove the failed user message so they can try again
+                            if st.session_state['chat_history'] and st.session_state['chat_history'][-1]['role'] == 'user':
+                                st.session_state['chat_history'].pop()
  
 if __name__ == "__main__":
     main()
