@@ -5,3 +5,6 @@ scikit-learn
 matplotlib
 seaborn
 fpdf
+groq
+plotly
+python-dotenv
