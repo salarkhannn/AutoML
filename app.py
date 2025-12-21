@@ -24,15 +24,52 @@ from src.report import (
 from src.chat import get_chat_assistant
 
 def main():
-    st.set_page_config(page_title="AutoML Classification", page_icon="⚙️", layout="wide")
+    st.set_page_config(
+        page_title="AutoML Classification Platform",
+        page_icon="🎯",
+        layout="wide",
+        initial_sidebar_state="expanded"
+    )
+    
+    # Custom CSS for professional styling
+    st.markdown("""
+        <style>
+        .main {
+            background-color: #f8f9fa;
+        }
+        h1, h2, h3 {
+            font-family: 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: #1e293b;
+            font-weight: 600;
+        }
+        .stButton>button {
+            border-radius: 6px;
+            font-weight: 500;
+            text-transform: none;
+        }
+        .stMetric {
+            background-color: white;
+            padding: 1rem;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+        }
+        .css-1d391kg {
+            padding-top: 1rem;
+        }
+        </style>
+    """, unsafe_allow_html=True)
     
     st.title("AutoML System for Classification")
     
     # Sidebar for navigation
     st.sidebar.title("Navigation")
-    options = st.sidebar.radio("Go to", ["Upload & Info", "EDA", "Preprocessing", "Modeling", "Results", "Data Insights Chat"])
+    options = st.sidebar.radio(
+        "Navigate to:", 
+        ["Upload & Data Info", "Exploratory Analysis", "Data Preprocessing", "Model Training", "Results & Reports", "Data Insights Chat"]
+    )
 
-    if options == "Upload & Info":
+    if options == "Upload & Data Info":
         st.header("Load Dataset")
         
         # Option to use sample dataset or upload
@@ -107,7 +144,7 @@ def main():
             if target_col:
                 show_class_distribution(st.session_state['df'], target_col)
 
-    elif options == "EDA":
+    elif options == "Exploratory Analysis":
         if 'df' in st.session_state:
             st.header("Exploratory Data Analysis")
             df = st.session_state['df']
@@ -198,11 +235,11 @@ def main():
                 with col2:
                     plot_categorical_distributions(df)
         else:
-            st.warning("Please upload a dataset first in the 'Upload & Info' section.")
+            st.warning("Please upload a dataset first in the 'Upload & Data Info' section.")
 
-    elif options == "Preprocessing":
+    elif options == "Data Preprocessing":
         if 'df' not in st.session_state:
-            st.warning("Please upload a dataset first in the 'Upload & Info' section.")
+            st.warning("Please upload a dataset first in the 'Upload & Data Info' section.")
         else:
             df = st.session_state['df']
             target_col = st.session_state.get('target_col', None)
@@ -211,7 +248,7 @@ def main():
             
             # Check if target column is selected
             if not target_col:
-                st.warning("Please select a target column in the 'Upload & Info' section for complete issue detection.")
+                st.warning("Please select a target column in the 'Upload & Data Info' section for complete issue detection.")
             
             # Detect all issues (pass target_col for class imbalance detection)
             all_issues = detect_issues(df, target_col)
@@ -227,19 +264,18 @@ def main():
             st.session_state['issues_detected'] = all_issues_list
             
             # --- Missing Values Issues ---
-            st.subheader("Missing Values Issues")
+            st.subheader("Missing Values")
             missing_issues = all_issues.get("missing_values", [])
             
             if not missing_issues:
-                st.success("No missing values detected!")
+                st.success("No missing values detected")
             else:
                 st.warning(f"Found {len(missing_issues)} column(s) with missing values")
                 
                 for issue in missing_issues:
-                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
-                    severity_icon = severity_color.get(issue["severity"], "UNKNOWN")
+                    severity = issue["severity"].upper()
                     
-                    with st.expander(f"{severity_icon} {issue['column']} - {issue['missing_percent']}% missing ({issue['missing_count']} values)"):
+                    with st.expander(f"[{severity}] {issue['column']} - {issue['missing_percent']}% missing ({issue['missing_count']} values)"):
                         st.write(f"**Suggested Fix:** {issue['fix_description']}")
                         
                         # User decision for this column
@@ -275,7 +311,7 @@ def main():
                         st.session_state['preprocessing_decisions']['missing_values'][issue['column']] = user_choice
             
             # --- Outlier Issues ---
-            st.subheader("Outlier Detection Issues")
+            st.subheader("Outlier Detection")
             
             # Let user choose outlier detection method
             outlier_method = st.radio(
@@ -295,15 +331,14 @@ def main():
             st.caption(f"Using {method_desc}")
             
             if not outlier_issues:
-                st.success("No significant outliers detected!")
+                st.success("No significant outliers detected")
             else:
                 st.warning(f"Found outliers in {len(outlier_issues)} column(s)")
                 
                 for issue in outlier_issues:
-                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
-                    severity_icon = severity_color.get(issue["severity"], "UNKNOWN")
+                    severity = issue["severity"].upper()
                     
-                    with st.expander(f"[{severity_icon}] {issue['column']} - {issue['outlier_percent']}% outliers ({issue['outlier_count']} values)"):
+                    with st.expander(f"[{severity}] {issue['column']} - {issue['outlier_percent']}% outliers ({issue['outlier_count']} values)"):
                         # Show bounds info
                         if issue['method'] == 'IQR':
                             st.write(f"**Bounds:** Lower = {issue['lower_bound']}, Upper = {issue['upper_bound']}")
@@ -352,19 +387,18 @@ def main():
             st.subheader("Class Imbalance Detection")
             
             if not target_col:
-                st.info("Select a target column in 'Upload & Info' to check for class imbalance.")
+                st.info("Select a target column in 'Upload & Data Info' to check for class imbalance.")
             else:
                 imbalance_issue = all_issues.get("class_imbalance", None)
                 
                 if imbalance_issue is None:
-                    st.success(f"No significant class imbalance detected in '{target_col}'!")
+                    st.success(f"No significant class imbalance detected in '{target_col}'")
                 else:
-                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
-                    severity_icon = severity_color.get(imbalance_issue["severity"], "UNKNOWN")
+                    severity = imbalance_issue["severity"].upper()
                     
                     st.warning(f"Class imbalance detected in target column '{target_col}'")
                     
-                    with st.expander(f"[{severity_icon}] Imbalance Ratio: {imbalance_issue['imbalance_ratio']:.2%} (minority/majority)"):
+                    with st.expander(f"[{severity}] Imbalance Ratio: {imbalance_issue['imbalance_ratio']:.2%} (minority/majority)"):
                         # Show class distribution
                         st.write("**Class Distribution:**")
                         dist_data = []
@@ -415,16 +449,15 @@ def main():
             cardinality_issues = all_issues.get("high_cardinality", [])
             
             if not cardinality_issues:
-                st.success("No high cardinality categorical features detected!")
+                st.success("No high cardinality categorical features detected")
             else:
                 st.warning(f"Found {len(cardinality_issues)} column(s) with high cardinality")
                 st.caption("High cardinality can cause issues with one-hot encoding (creates too many features)")
                 
                 for issue in cardinality_issues:
-                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
-                    severity_icon = severity_color.get(issue["severity"], "UNKNOWN")
+                    severity = issue["severity"].upper()
                     
-                    with st.expander(f"[{severity_icon}] {issue['column']} - {issue['n_unique']} unique values ({issue['cardinality_ratio']:.1%} of rows)"):
+                    with st.expander(f"[{severity}] {issue['column']} - {issue['n_unique']} unique values ({issue['cardinality_ratio']:.1%} of rows)"):
                         st.write(f"**Unique Values:** {issue['n_unique']} out of {issue['n_rows']} rows")
                         
                         # Show top values
@@ -468,19 +501,18 @@ def main():
             constant_issues = all_issues.get("constant_features", [])
             
             if not constant_issues:
-                st.success("No constant or near-constant features detected!")
+                st.success("No constant or near-constant features detected")
             else:
                 st.warning(f"Found {len(constant_issues)} column(s) with constant or near-constant values")
                 st.caption("These features provide little to no predictive value")
                 
                 for issue in constant_issues:
-                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
-                    severity_icon = severity_color.get(issue["severity"], "UNKNOWN")
+                    severity = issue["severity"].upper()
                     
                     if issue['is_constant']:
-                        title = f"[{severity_icon}] {issue['column']} - CONSTANT (value: {issue['constant_value']})"
+                        title = f"[{severity}] {issue['column']} - CONSTANT (value: {issue['constant_value']})"
                     else:
-                        title = f"[{severity_icon}] {issue['column']} - {issue['dominant_percent']}% same value"
+                        title = f"[{severity}] {issue['column']} - {issue['dominant_percent']}% same value"
                     
                     with st.expander(title):
                         if issue['is_constant']:
@@ -585,7 +617,7 @@ def main():
                 decisions_df = pd.DataFrame(all_decisions)
                 st.dataframe(decisions_df, use_container_width=True)
             else:
-                st.info("No actions selected yet.")
+                st.info("No actions selected yet")
             
             # --- Preprocessing Options ---
             st.markdown("---")
@@ -670,9 +702,9 @@ def main():
             st.markdown("---")
             
             if not target_col:
-                st.error("Please select a target column in 'Upload & Info' before applying preprocessing.")
+                st.error("Please select a target column in 'Upload & Data Info' before applying preprocessing.")
             else:
-                if st.button("Apply Preprocessing & Prepare Data", type="primary", use_container_width=True):
+                if st.button("Apply Preprocessing", type="primary", use_container_width=True):
                     with st.spinner("Applying preprocessing..."):
                         try:
                             # Step 1: Clean data based on decisions
@@ -721,7 +753,7 @@ def main():
                             summary = get_preprocessing_summary(df, df_clean, action_log)
                             st.session_state['preprocessing_summary'] = summary
                             
-                            st.success("Preprocessing completed successfully!")
+                            st.success("Preprocessing completed successfully")
                             st.rerun()
                             
                         except Exception as e:
@@ -767,14 +799,14 @@ def main():
                 if df_processed is not None:
                     st.dataframe(df_processed.head(10), use_container_width=True)
                 
-                st.info("Data is ready for modeling! Go to the 'Modeling' section to train models.")
+                st.info("Data is ready for modeling! Go to the 'Model Training' section to train models.")
 
-    elif options == "Modeling":
+    elif options == "Model Training":
         st.header("Model Training & Hyperparameter Optimization")
         
         # Check if preprocessing is complete
         if not st.session_state.get('preprocessing_complete'):
-            st.warning("Please complete preprocessing first in the 'Preprocessing' section.")
+            st.warning("Please complete preprocessing first in the 'Data Preprocessing' section.")
             st.info("Steps: Upload data → Select target → Apply preprocessing → Then train models")
         else:
             # Get the preprocessed data
@@ -880,7 +912,7 @@ def main():
                             st.session_state['model_results'] = results
                             st.session_state['training_complete'] = True
                             
-                            st.success("Model training completed!")
+                            st.success("Model training completed")
                             st.rerun()
                             
                         except Exception as e:
@@ -940,8 +972,8 @@ def main():
                             
                             # Best hyperparameters
                             if result.get('tuning_performed') and result.get('best_params'):
-                                st.write("**Best Hyperparameters:**")
-                                st.json(result['best_params'])
+                                 st.write("**Best Hyperparameters:**")
+                                 st.json(result['best_params'])
                             
                             # Training info
                             st.write(f"**Training Time:** {result['training_time']:.2f} seconds")
@@ -1036,19 +1068,19 @@ def main():
                     fig.update_layout(yaxis=dict(range=[0, 1]))
                     st.plotly_chart(fig, use_container_width=True)
                 
-                st.info("Training complete! Go to 'Results' section for the final summary and report generation.")
+                st.info("Training complete! Go to 'Results & Reports' section for the final summary and report generation.")
 
-    elif options == "Results":
+    elif options == "Results & Reports":
         st.header("Results & Report Generation")
         
         # Check if training is complete
         if not st.session_state.get('training_complete'):
             st.warning("No training results available. Please complete the following steps first:")
             st.info("""
-            1. **Upload & Info**: Upload your dataset and select target column
-            2. **EDA**: Review exploratory data analysis
-            3. **Preprocessing**: Apply data preprocessing
-            4. **Modeling**: Train and evaluate models
+            1. **Upload & Data Info**: Upload your dataset and select target column
+            2. **Exploratory Analysis**: Review exploratory data analysis
+            3. **Data Preprocessing**: Apply data preprocessing
+            4. **Model Training**: Train and evaluate models
             """)
         else:
             # Get all data for report
@@ -1393,17 +1425,17 @@ def main():
                 """)
 
     elif options == "Data Insights Chat":
-        st.header("💬 Data Insights Chat")
+        st.header("Data Insights Chat")
         st.caption("Ask questions about your dataset and request visualizations using natural language")
         
         # Check if dataset is loaded
         if 'df' not in st.session_state:
-            st.warning("⚠️ Please upload a dataset first in the 'Upload & Info' section.")
+            st.warning("Please upload a dataset first in the 'Upload & Data Info' section.")
             st.info("""
             ### How to get started:
-            1. Go to **Upload & Info** section
+            1. Go to **Upload & Data Info** section
             2. Upload a CSV file or load the sample dataset
-            3. Return here to start analyzing your data with AI!
+            3. Return here to start analyzing your data with AI
             
             ### What you can do with Data Insights Chat:
             - Ask questions about your dataset (e.g., "What columns do I have?")
@@ -1418,7 +1450,7 @@ def main():
             if 'chat_assistant' not in st.session_state:
                 assistant = get_chat_assistant()
                 if isinstance(assistant, tuple):  # Error occurred
-                    st.error(f"❌ Failed to initialize chat assistant: {assistant[1]}")
+                    st.error(f"Failed to initialize chat assistant: {assistant[1]}")
                     st.info("Please ensure GROQ_API_KEY is set in your .env file")
                     st.stop()
                 st.session_state['chat_assistant'] = assistant
@@ -1435,12 +1467,12 @@ def main():
             # Clear chat button
             col1, col2, col3 = st.columns([1, 1, 4])
             with col1:
-                if st.button("🗑️ Clear Chat", use_container_width=True):
+                if st.button("Clear Chat", use_container_width=True):
                     st.session_state['chat_history'] = []
                     st.rerun()
             
             with col2:
-                if st.button("ℹ️ Dataset Info", use_container_width=True):
+                if st.button("Dataset Info", use_container_width=True):
                     with st.expander("Dataset Context", expanded=True):
                         st.code(st.session_state['dataset_context'], language="text")
             
@@ -1448,7 +1480,7 @@ def main():
             st.markdown("---")
             
             if len(st.session_state['chat_history']) == 0:
-                st.info("👋 **Welcome!** I'm your AI data analysis assistant. Ask me anything about your dataset!")
+                st.info("Welcome! I'm your AI data analysis assistant. Ask me anything about your dataset.")
                 st.markdown("""
                 **Try asking:**
                 - "What are the columns in this dataset?"
@@ -1497,7 +1529,7 @@ def main():
                             # Execute and display visualizations
                             if code_blocks:
                                 for j, code in enumerate(code_blocks):
-                                    with st.expander("📊 View Code", expanded=False):
+                                    with st.expander("View Code", expanded=False):
                                         st.code(code, language="python")
                                     
                                     # Try to execute the code
@@ -1525,7 +1557,7 @@ def main():
                     )
                 
                 with col2:
-                    submit_button = st.form_submit_button("Send 📤", use_container_width=True)
+                    submit_button = st.form_submit_button("Send", use_container_width=True)
                 
                 if submit_button and user_input:
                     # Add user message to history
@@ -1535,7 +1567,7 @@ def main():
                     })
                     
                     # Get AI response
-                    with st.spinner("🤔 Thinking..."):
+                    with st.spinner("Thinking..."):
                         try:
                             response = st.session_state['chat_assistant'].chat(
                                 user_input,
@@ -1552,9 +1584,9 @@ def main():
                             st.rerun()
                             
                         except Exception as e:
-                            st.error(f"❌ Error: {str(e)}")
+                            st.error(f"Error: {str(e)}")
                             # Remove the user message if there was an error
                             st.session_state['chat_history'].pop()
-
+ 
 if __name__ == "__main__":
     main()
