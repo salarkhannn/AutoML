@@ -2,8 +2,8 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import os
-import matplotlib.pyplot as plt
-import seaborn as sns
+import plotly.express as px
+import plotly.graph_objects as go
 from src.data_loader import load_csv
 from src.eda import (
     show_basic_info, analyze_missing_values, detect_outliers, 
@@ -23,16 +23,16 @@ from src.report import (
 )
 
 def main():
-    st.set_page_config(page_title="AutoML Classification", page_icon="🤖", layout="wide")
+    st.set_page_config(page_title="AutoML Classification", page_icon="⚙️", layout="wide")
     
-    st.title("🤖 AutoML System for Classification")
+    st.title("AutoML System for Classification")
     
     # Sidebar for navigation
     st.sidebar.title("Navigation")
     options = st.sidebar.radio("Go to", ["Upload & Info", "EDA", "Preprocessing", "Modeling", "Results"])
 
     if options == "Upload & Info":
-        st.header("📁 Load Dataset")
+        st.header("Load Dataset")
         
         # Option to use sample dataset or upload
         data_source = st.radio(
@@ -48,17 +48,17 @@ def main():
                 df = load_csv(uploaded_file)
                 if df is not None:
                     st.session_state['df'] = df
-                    st.success(f"✅ File uploaded successfully: {uploaded_file.name}")
+                    st.success(f"File uploaded successfully: {uploaded_file.name}")
         else:
             # Use sample dataset
             sample_path = "sample_data/loan_classification.csv"
             if os.path.exists(sample_path):
-                if st.button("📥 Load Sample Dataset", type="primary"):
+                if st.button("Load Sample Dataset", type="primary"):
                     df = pd.read_csv(sample_path)
                     st.session_state['df'] = df
-                    st.success("✅ Sample dataset loaded: Loan Classification")
+                    st.success("Sample dataset loaded: Loan Classification")
                 
-                with st.expander("ℹ️ About Sample Dataset"):
+                with st.expander("About Sample Dataset"):
                     st.markdown("""
                     **Loan Classification Dataset** (50 samples)
                     
@@ -83,7 +83,7 @@ def main():
                     Use this dataset to explore all features of the AutoML system!
                     """)
             else:
-                st.error("❌ Sample dataset not found at 'sample_data/loan_classification.csv'")
+                st.error("Sample dataset not found at 'sample_data/loan_classification.csv'")
         
         if 'df' in st.session_state:
             st.header("Dataset Overview")
@@ -206,11 +206,11 @@ def main():
             df = st.session_state['df']
             target_col = st.session_state.get('target_col', None)
             
-            st.header("🔍 Issue Detection & Data Quality")
+            st.header("Issue Detection & Data Quality")
             
             # Check if target column is selected
             if not target_col:
-                st.warning("⚠️ Please select a target column in the 'Upload & Info' section for complete issue detection.")
+                st.warning("Please select a target column in the 'Upload & Info' section for complete issue detection.")
             
             # Detect all issues (pass target_col for class imbalance detection)
             all_issues = detect_issues(df, target_col)
@@ -230,13 +230,13 @@ def main():
             missing_issues = all_issues.get("missing_values", [])
             
             if not missing_issues:
-                st.success("✅ No missing values detected!")
+                st.success("No missing values detected!")
             else:
-                st.warning(f"⚠️ Found {len(missing_issues)} column(s) with missing values")
+                st.warning(f"Found {len(missing_issues)} column(s) with missing values")
                 
                 for issue in missing_issues:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(issue["severity"], "⚪")
+                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
+                    severity_icon = severity_color.get(issue["severity"], "UNKNOWN")
                     
                     with st.expander(f"{severity_icon} {issue['column']} - {issue['missing_percent']}% missing ({issue['missing_count']} values)"):
                         st.write(f"**Suggested Fix:** {issue['fix_description']}")
@@ -294,15 +294,15 @@ def main():
             st.caption(f"Using {method_desc}")
             
             if not outlier_issues:
-                st.success("✅ No significant outliers detected!")
+                st.success("No significant outliers detected!")
             else:
-                st.warning(f"⚠️ Found outliers in {len(outlier_issues)} column(s)")
+                st.warning(f"Found outliers in {len(outlier_issues)} column(s)")
                 
                 for issue in outlier_issues:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(issue["severity"], "⚪")
+                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
+                    severity_icon = severity_color.get(issue["severity"], "UNKNOWN")
                     
-                    with st.expander(f"{severity_icon} {issue['column']} - {issue['outlier_percent']}% outliers ({issue['outlier_count']} values)"):
+                    with st.expander(f"[{severity_icon}] {issue['column']} - {issue['outlier_percent']}% outliers ({issue['outlier_count']} values)"):
                         # Show bounds info
                         if issue['method'] == 'IQR':
                             st.write(f"**Bounds:** Lower = {issue['lower_bound']}, Upper = {issue['upper_bound']}")
@@ -351,19 +351,19 @@ def main():
             st.subheader("Class Imbalance Detection")
             
             if not target_col:
-                st.info("ℹ️ Select a target column in 'Upload & Info' to check for class imbalance.")
+                st.info("Select a target column in 'Upload & Info' to check for class imbalance.")
             else:
                 imbalance_issue = all_issues.get("class_imbalance", None)
                 
                 if imbalance_issue is None:
-                    st.success(f"✅ No significant class imbalance detected in '{target_col}'!")
+                    st.success(f"No significant class imbalance detected in '{target_col}'!")
                 else:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(imbalance_issue["severity"], "⚪")
+                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
+                    severity_icon = severity_color.get(imbalance_issue["severity"], "UNKNOWN")
                     
-                    st.warning(f"⚠️ Class imbalance detected in target column '{target_col}'")
+                    st.warning(f"Class imbalance detected in target column '{target_col}'")
                     
-                    with st.expander(f"{severity_icon} Imbalance Ratio: {imbalance_issue['imbalance_ratio']:.2%} (minority/majority)"):
+                    with st.expander(f"[{severity_icon}] Imbalance Ratio: {imbalance_issue['imbalance_ratio']:.2%} (minority/majority)"):
                         # Show class distribution
                         st.write("**Class Distribution:**")
                         dist_data = []
@@ -414,16 +414,16 @@ def main():
             cardinality_issues = all_issues.get("high_cardinality", [])
             
             if not cardinality_issues:
-                st.success("✅ No high cardinality categorical features detected!")
+                st.success("No high cardinality categorical features detected!")
             else:
-                st.warning(f"⚠️ Found {len(cardinality_issues)} column(s) with high cardinality")
+                st.warning(f"Found {len(cardinality_issues)} column(s) with high cardinality")
                 st.caption("High cardinality can cause issues with one-hot encoding (creates too many features)")
                 
                 for issue in cardinality_issues:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(issue["severity"], "⚪")
+                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
+                    severity_icon = severity_color.get(issue["severity"], "UNKNOWN")
                     
-                    with st.expander(f"{severity_icon} {issue['column']} - {issue['n_unique']} unique values ({issue['cardinality_ratio']:.1%} of rows)"):
+                    with st.expander(f"[{severity_icon}] {issue['column']} - {issue['n_unique']} unique values ({issue['cardinality_ratio']:.1%} of rows)"):
                         st.write(f"**Unique Values:** {issue['n_unique']} out of {issue['n_rows']} rows")
                         
                         # Show top values
@@ -467,19 +467,19 @@ def main():
             constant_issues = all_issues.get("constant_features", [])
             
             if not constant_issues:
-                st.success("✅ No constant or near-constant features detected!")
+                st.success("No constant or near-constant features detected!")
             else:
-                st.warning(f"⚠️ Found {len(constant_issues)} column(s) with constant or near-constant values")
+                st.warning(f"Found {len(constant_issues)} column(s) with constant or near-constant values")
                 st.caption("These features provide little to no predictive value")
                 
                 for issue in constant_issues:
-                    severity_color = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-                    severity_icon = severity_color.get(issue["severity"], "⚪")
+                    severity_color = {"high": "HIGH", "medium": "MEDIUM", "low": "LOW"}
+                    severity_icon = severity_color.get(issue["severity"], "UNKNOWN")
                     
                     if issue['is_constant']:
-                        title = f"{severity_icon} {issue['column']} - CONSTANT (value: {issue['constant_value']})"
+                        title = f"[{severity_icon}] {issue['column']} - CONSTANT (value: {issue['constant_value']})"
                     else:
-                        title = f"{severity_icon} {issue['column']} - {issue['dominant_percent']}% same value"
+                        title = f"[{severity_icon}] {issue['column']} - {issue['dominant_percent']}% same value"
                     
                     with st.expander(title):
                         if issue['is_constant']:
@@ -515,7 +515,7 @@ def main():
                         st.session_state['preprocessing_decisions']['constant_features'][issue['column']] = user_choice
             
             # Show current decisions summary
-            st.subheader("📋 Current Decisions Summary")
+            st.subheader("Current Decisions Summary")
             
             has_decisions = False
             
@@ -588,7 +588,7 @@ def main():
             
             # --- Preprocessing Options ---
             st.markdown("---")
-            st.header("⚙️ Preprocessing Options")
+            st.header("Preprocessing Options")
             
             col1, col2 = st.columns(2)
             
@@ -669,9 +669,9 @@ def main():
             st.markdown("---")
             
             if not target_col:
-                st.error("⚠️ Please select a target column in 'Upload & Info' before applying preprocessing.")
+                st.error("Please select a target column in 'Upload & Info' before applying preprocessing.")
             else:
-                if st.button("🚀 Apply Preprocessing & Prepare Data", type="primary", use_container_width=True):
+                if st.button("Apply Preprocessing & Prepare Data", type="primary", use_container_width=True):
                     with st.spinner("Applying preprocessing..."):
                         try:
                             # Step 1: Clean data based on decisions
@@ -720,16 +720,16 @@ def main():
                             summary = get_preprocessing_summary(df, df_clean, action_log)
                             st.session_state['preprocessing_summary'] = summary
                             
-                            st.success("✅ Preprocessing completed successfully!")
+                            st.success("Preprocessing completed successfully!")
                             st.rerun()
                             
                         except Exception as e:
-                            st.error(f"❌ Error during preprocessing: {str(e)}")
+                            st.error(f"Error during preprocessing: {str(e)}")
             
             # Show preprocessing results if available
             if st.session_state.get('preprocessing_complete'):
                 st.markdown("---")
-                st.header(" Preprocessing Results")
+                st.header("Preprocessing Results")
                 
                 summary = st.session_state.get('preprocessing_summary', {})
                 
@@ -744,12 +744,12 @@ def main():
                     st.metric("Processed Columns", summary.get('processed_shape', (0,0))[1])
                 
                 # Show action log
-                st.subheader("📝 Action Log")
+                st.subheader("Action Log")
                 for action in st.session_state.get('preprocessing_log', []):
                     st.write(f"• {action}")
                 
                 # Show train/test split info
-                st.subheader("📊 Train/Test Split")
+                st.subheader("Train/Test Split")
                 col1, col2 = st.columns(2)
                 with col1:
                     X_train = st.session_state.get('X_train')
@@ -761,19 +761,19 @@ def main():
                         st.write(f"**Test set:** {len(X_test)} samples, {X_test.shape[1]} features")
                 
                 # Preview processed data
-                st.subheader("👀 Preview Processed Data")
+                st.subheader("Preview Processed Data")
                 df_processed = st.session_state.get('df_processed')
                 if df_processed is not None:
                     st.dataframe(df_processed.head(10), use_container_width=True)
                 
-                st.info(" Data is ready for modeling! Go to the 'Modeling' section to train models.")
+                st.info("Data is ready for modeling! Go to the 'Modeling' section to train models.")
 
     elif options == "Modeling":
-        st.header("🤖 Model Training & Hyperparameter Optimization")
+        st.header("Model Training & Hyperparameter Optimization")
         
         # Check if preprocessing is complete
         if not st.session_state.get('preprocessing_complete'):
-            st.warning("⚠️ Please complete preprocessing first in the 'Preprocessing' section.")
+            st.warning("Please complete preprocessing first in the 'Preprocessing' section.")
             st.info("Steps: Upload data → Select target → Apply preprocessing → Then train models")
         else:
             # Get the preprocessed data
@@ -782,10 +782,10 @@ def main():
             y_train = st.session_state.get('y_train')
             y_test = st.session_state.get('y_test')
             
-            st.success(f"✅ Data ready: {len(X_train)} training samples, {len(X_test)} test samples, {X_train.shape[1]} features")
+            st.success(f"Data ready: {len(X_train)} training samples, {len(X_test)} test samples, {X_train.shape[1]} features")
             
             # Model Selection
-            st.subheader("📋 Select Models to Train")
+            st.subheader("Select Models to Train")
             
             available_models = list(get_models().keys())
             
@@ -805,7 +805,7 @@ def main():
             st.caption(f"Selected: {len(selected_models)} model(s)")
             
             # Hyperparameter Tuning Options
-            st.subheader("⚙️ Hyperparameter Tuning Options")
+            st.subheader("Hyperparameter Tuning Options")
             
             col1, col2, col3 = st.columns(3)
             
@@ -832,7 +832,7 @@ def main():
                 )
             
             # Class imbalance handling
-            st.subheader("⚖️ Class Imbalance Handling")
+            st.subheader("Class Imbalance Handling")
             use_class_weights = st.checkbox(
                 "Use Class Weights (for imbalanced data)",
                 value=False,
@@ -841,7 +841,7 @@ def main():
             
             # Show hyperparameter grids if HPO enabled
             if use_hpo:
-                with st.expander("🔍 View Hyperparameter Search Spaces"):
+                with st.expander("View Hyperparameter Search Spaces"):
                     param_grids = get_hyperparameter_grids()
                     for model_name in selected_models:
                         if model_name in param_grids and param_grids[model_name]:
@@ -856,7 +856,7 @@ def main():
             if not selected_models:
                 st.error("Please select at least one model to train.")
             else:
-                if st.button("🚀 Train Models", type="primary", use_container_width=True):
+                if st.button("Train Models", type="primary", use_container_width=True):
                     with st.spinner("Training models... This may take a few minutes."):
                         try:
                             # Convert search type
@@ -879,11 +879,11 @@ def main():
                             st.session_state['model_results'] = results
                             st.session_state['training_complete'] = True
                             
-                            st.success("✅ Model training completed!")
+                            st.success("Model training completed!")
                             st.rerun()
                             
                         except Exception as e:
-                            st.error(f"❌ Error during training: {str(e)}")
+                            st.error(f"Error during training: {str(e)}")
                             import traceback
                             st.code(traceback.format_exc())
             
@@ -892,29 +892,29 @@ def main():
                 results = st.session_state.get('model_results', {})
                 
                 st.markdown("---")
-                st.header("📊 Training Results")
+                st.header("Training Results")
                 
                 # Results comparison table
-                st.subheader("🏆 Model Comparison")
+                st.subheader("Model Comparison")
                 results_df = get_results_dataframe(results)
                 st.dataframe(results_df, use_container_width=True)
                 
                 # Highlight best model
                 best_name, best_result = get_best_model(results, metric="f1_score")
                 if best_name:
-                    st.success(f"🥇 **Best Model (by F1-Score): {best_name}** with F1={best_result['f1_score']:.4f}")
+                    st.success(f"Best Model (by F1-Score): {best_name} with F1={best_result['f1_score']:.4f}")
                 
                 # Download results as CSV
                 csv = results_df.to_csv(index=False)
                 st.download_button(
-                    label="📥 Download Results as CSV",
+                    label="Download Results as CSV",
                     data=csv,
                     file_name="model_comparison_results.csv",
                     mime="text/csv"
                 )
                 
                 # Detailed results for each model
-                st.subheader("📈 Detailed Model Results")
+                st.subheader("Detailed Model Results")
                 
                 model_tabs = st.tabs(list(results.keys()))
                 
@@ -951,79 +951,98 @@ def main():
                             # Confusion Matrix
                             if 'confusion_matrix' in result and result['confusion_matrix'] is not None:
                                 st.write("**Confusion Matrix:**")
-                                fig, ax = plt.subplots(figsize=(6, 4))
                                 cm = result['confusion_matrix']
-                                sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax)
-                                ax.set_xlabel('Predicted')
-                                ax.set_ylabel('Actual')
-                                ax.set_title(f'{model_name} - Confusion Matrix')
-                                st.pyplot(fig)
-                                plt.close()
+                                fig = px.imshow(
+                                    cm,
+                                    text_auto=True,
+                                    color_continuous_scale='Blues',
+                                    labels=dict(x="Predicted", y="Actual", color="Count"),
+                                    title=f'{model_name} - Confusion Matrix'
+                                )
+                                st.plotly_chart(fig, use_container_width=True)
                             else:
                                 st.warning("Confusion matrix not available for this model.")
                         
                         # ROC Curve (if available)
                         if result.get('fpr') is not None and result.get('tpr') is not None:
                             st.write("**ROC Curve:**")
-                            fig, ax = plt.subplots(figsize=(6, 4))
-                            ax.plot(result['fpr'], result['tpr'], 
-                                   label=f'ROC (AUC = {result["roc_auc"]:.4f})')
-                            ax.plot([0, 1], [0, 1], 'k--', label='Random')
-                            ax.set_xlabel('False Positive Rate')
-                            ax.set_ylabel('True Positive Rate')
-                            ax.set_title(f'{model_name} - ROC Curve')
-                            ax.legend()
-                            st.pyplot(fig)
-                            plt.close()
+                            fig = go.Figure()
+                            fig.add_trace(go.Scatter(
+                                x=result['fpr'], 
+                                y=result['tpr'],
+                                mode='lines',
+                                name=f'ROC (AUC = {result["roc_auc"]:.4f})',
+                                line=dict(color='blue', width=2)
+                            ))
+                            fig.add_trace(go.Scatter(
+                                x=[0, 1], 
+                                y=[0, 1],
+                                mode='lines',
+                                name='Random',
+                                line=dict(color='black', width=2, dash='dash')
+                            ))
+                            fig.update_layout(
+                                title=f'{model_name} - ROC Curve',
+                                xaxis_title='False Positive Rate',
+                                yaxis_title='True Positive Rate',
+                                showlegend=True
+                            )
+                            st.plotly_chart(fig, use_container_width=True)
                 
                 # Metrics comparison charts
-                st.subheader("📊 Visual Comparison")
+                st.subheader("Visual Comparison")
                 
                 col1, col2 = st.columns(2)
                 
                 with col1:
                     # Bar chart of F1 scores
-                    fig, ax = plt.subplots(figsize=(8, 5))
                     models_sorted = results_df.sort_values('F1-Score', ascending=True)
                     colors = ['green' if m == best_name else 'steelblue' for m in models_sorted['Model']]
-                    ax.barh(models_sorted['Model'], models_sorted['F1-Score'], color=colors)
-                    ax.set_xlabel('F1-Score')
-                    ax.set_title('Model Comparison by F1-Score')
-                    ax.set_xlim(0, 1)
-                    for i, v in enumerate(models_sorted['F1-Score']):
-                        ax.text(v + 0.01, i, f'{v:.3f}', va='center')
-                    st.pyplot(fig)
-                    plt.close()
+                    fig = px.bar(
+                        x=models_sorted['F1-Score'],
+                        y=models_sorted['Model'],
+                        orientation='h',
+                        title='Model Comparison by F1-Score',
+                        labels={'x': 'F1-Score', 'y': 'Model'},
+                        color=models_sorted['Model'],
+                        color_discrete_map={best_name: 'green'},
+                    )
+                    fig.update_layout(showlegend=False, xaxis=dict(range=[0, 1]))
+                    fig.update_traces(text=models_sorted['F1-Score'].round(3), textposition='outside')
+                    st.plotly_chart(fig, use_container_width=True)
                 
                 with col2:
                     # Grouped bar chart of all metrics
-                    fig, ax = plt.subplots(figsize=(8, 5))
-                    x = np.arange(len(results_df))
-                    width = 0.2
+                    metrics_data = []
+                    for _, row in results_df.iterrows():
+                        for metric in ['Accuracy', 'Precision', 'Recall', 'F1-Score']:
+                            metrics_data.append({
+                                'Model': row['Model'],
+                                'Metric': metric,
+                                'Value': row[metric]
+                            })
                     
-                    ax.bar(x - 1.5*width, results_df['Accuracy'], width, label='Accuracy')
-                    ax.bar(x - 0.5*width, results_df['Precision'], width, label='Precision')
-                    ax.bar(x + 0.5*width, results_df['Recall'], width, label='Recall')
-                    ax.bar(x + 1.5*width, results_df['F1-Score'], width, label='F1-Score')
-                    
-                    ax.set_ylabel('Score')
-                    ax.set_title('All Metrics by Model')
-                    ax.set_xticks(x)
-                    ax.set_xticklabels(results_df['Model'], rotation=45, ha='right')
-                    ax.legend(loc='lower right')
-                    ax.set_ylim(0, 1)
-                    plt.tight_layout()
-                    st.pyplot(fig)
-                    plt.close()
+                    metrics_df = pd.DataFrame(metrics_data)
+                    fig = px.bar(
+                        metrics_df,
+                        x='Model',
+                        y='Value',
+                        color='Metric',
+                        barmode='group',
+                        title='All Metrics by Model',
+                        labels={'Value': 'Score'},
+                    )
+                    fig.update_layout(yaxis=dict(range=[0, 1]))
+                    st.plotly_chart(fig, use_container_width=True)
                 
-                st.info("✅ Training complete! Go to 'Results' section for the final summary and report generation.")
+                st.info("Training complete! Go to 'Results' section for the final summary and report generation.")
 
     elif options == "Results":
-        st.header("📋 Results & Report Generation")
+        st.header("Results & Report Generation")
         
         # Check if training is complete
         if not st.session_state.get('training_complete'):
-            st.warning("⚠️ No training results available. Please complete the following steps first:")
+            st.warning("No training results available. Please complete the following steps first:")
             st.info("""
             1. **Upload & Info**: Upload your dataset and select target column
             2. **EDA**: Review exploratory data analysis
@@ -1039,7 +1058,7 @@ def main():
             st.session_state['best_model_name'] = best_model_name
             
             # Executive Summary
-            st.subheader("🏆 Executive Summary")
+            st.subheader("Executive Summary")
             
             if best_model_name and best_result:
                 col1, col2, col3, col4 = st.columns(4)
@@ -1054,12 +1073,12 @@ def main():
                     roc = best_result.get('roc_auc')
                     st.metric("ROC-AUC", f"{roc:.4f}" if roc else "N/A")
                 
-                st.success(f"🎯 **Recommendation**: Deploy **{best_model_name}** for production use based on highest F1-Score.")
+                st.success(f"Recommendation: Deploy {best_model_name} for production use based on highest F1-Score.")
             
             st.markdown("---")
             
             # Dataset Summary
-            st.subheader("📊 Dataset Summary")
+            st.subheader("Dataset Summary")
             
             df = st.session_state.get('df')
             target_col = st.session_state.get('target_col')
@@ -1080,19 +1099,19 @@ def main():
                     with col1:
                         st.dataframe(class_dist, use_container_width=True)
                     with col2:
-                        fig, ax = plt.subplots(figsize=(6, 3))
-                        class_dist.plot(kind='bar', ax=ax, color='steelblue')
-                        ax.set_title('Class Distribution')
-                        ax.set_ylabel('Count')
-                        plt.xticks(rotation=45)
-                        plt.tight_layout()
-                        st.pyplot(fig)
-                        plt.close()
+                        fig = px.bar(
+                            x=class_dist.values,
+                            y=class_dist.index,
+                            orientation='h',
+                            title='Class Distribution',
+                            labels={'x': 'Count', 'y': target_col}
+                        )
+                        st.plotly_chart(fig, use_container_width=True)
             
             st.markdown("---")
             
             # Preprocessing Summary
-            st.subheader("🔧 Preprocessing Summary")
+            st.subheader("Preprocessing Summary")
             
             preprocessing_summary = st.session_state.get('preprocessing_summary')
             if preprocessing_summary:
@@ -1105,7 +1124,7 @@ def main():
                     st.metric("Actions Taken", preprocessing_summary.get('actions_taken', 0))
                 
                 if 'action_log' in preprocessing_summary and preprocessing_summary['action_log']:
-                    with st.expander("📝 View Preprocessing Actions"):
+                    with st.expander("View Preprocessing Actions"):
                         for i, action in enumerate(preprocessing_summary['action_log'], 1):
                             st.write(f"{i}. {action}")
             else:
@@ -1114,7 +1133,7 @@ def main():
             st.markdown("---")
             
             # Model Comparison Summary
-            st.subheader("🤖 Model Comparison Summary")
+            st.subheader("Model Comparison Summary")
             
             if model_results:
                 results_df = get_results_dataframe(model_results)
@@ -1124,47 +1143,60 @@ def main():
                 col1, col2 = st.columns(2)
                 
                 with col1:
-                    fig, ax = plt.subplots(figsize=(8, 5))
                     models_sorted = results_df.sort_values('F1-Score', ascending=True)
                     colors = ['#27ae60' if m == best_model_name else '#3498db' for m in models_sorted['Model']]
-                    bars = ax.barh(models_sorted['Model'], models_sorted['F1-Score'], color=colors)
-                    ax.set_xlabel('F1-Score')
-                    ax.set_title('Model Ranking by F1-Score')
-                    ax.set_xlim(0, 1)
-                    for i, (bar, val) in enumerate(zip(bars, models_sorted['F1-Score'])):
-                        ax.text(val + 0.01, bar.get_y() + bar.get_height()/2, 
-                               f'{val:.3f}', va='center', fontsize=9)
-                    plt.tight_layout()
-                    st.pyplot(fig)
-                    plt.close()
+                    
+                    fig = px.bar(
+                        x=models_sorted['F1-Score'],
+                        y=models_sorted['Model'],
+                        orientation='h',
+                        title='Model Ranking by F1-Score',
+                        labels={'x': 'F1-Score', 'y': 'Model'}
+                    )
+                    fig.update_traces(
+                        marker_color=[colors[i] for i in range(len(colors))],
+                        text=models_sorted['F1-Score'].round(3),
+                        textposition='outside'
+                    )
+                    fig.update_layout(showlegend=False, xaxis=dict(range=[0, 1]))
+                    st.plotly_chart(fig, use_container_width=True)
                 
                 with col2:
                     # Radar/spider chart style comparison for top 3
                     top3 = results_df.head(3)
-                    fig, ax = plt.subplots(figsize=(8, 5))
                     
-                    x = np.arange(len(top3))
-                    width = 0.2
+                    metrics_data = []
+                    for _, row in top3.iterrows():
+                        for metric in ['Accuracy', 'Precision', 'Recall', 'F1-Score']:
+                            metrics_data.append({
+                                'Model': row['Model'],
+                                'Metric': metric,
+                                'Value': row[metric]
+                            })
                     
-                    ax.bar(x - 1.5*width, top3['Accuracy'], width, label='Accuracy', color='#3498db')
-                    ax.bar(x - 0.5*width, top3['Precision'], width, label='Precision', color='#e74c3c')
-                    ax.bar(x + 0.5*width, top3['Recall'], width, label='Recall', color='#2ecc71')
-                    ax.bar(x + 1.5*width, top3['F1-Score'], width, label='F1-Score', color='#9b59b6')
-                    
-                    ax.set_ylabel('Score')
-                    ax.set_title('Top 3 Models - All Metrics')
-                    ax.set_xticks(x)
-                    ax.set_xticklabels(top3['Model'], rotation=15, ha='right')
-                    ax.legend(loc='lower right')
-                    ax.set_ylim(0, 1.1)
-                    plt.tight_layout()
-                    st.pyplot(fig)
-                    plt.close()
+                    metrics_df_top3 = pd.DataFrame(metrics_data)
+                    fig = px.bar(
+                        metrics_df_top3,
+                        x='Model',
+                        y='Value',
+                        color='Metric',
+                        barmode='group',
+                        title='Top 3 Models - All Metrics',
+                        labels={'Value': 'Score'},
+                        color_discrete_map={
+                            'Accuracy': '#3498db',
+                            'Precision': '#e74c3c',
+                            'Recall': '#2ecc71',
+                            'F1-Score': '#9b59b6'
+                        }
+                    )
+                    fig.update_layout(yaxis=dict(range=[0, 1.1]))
+                    st.plotly_chart(fig, use_container_width=True)
             
             st.markdown("---")
             
             # Report Generation
-            st.subheader("📄 Generate Report")
+            st.subheader("Generate Report")
             
             st.write("Generate a comprehensive report of the entire AutoML pipeline.")
             
@@ -1255,13 +1287,13 @@ def main():
             report_data['best_model_name'] = best_model_name
             
             with col1:
-                st.write("**📥 Download PDF Report**")
+                st.write("Download PDF Report")
                 st.caption("Comprehensive PDF report with all pipeline details")
                 
                 try:
                     pdf_bytes = generate_pdf_report(**report_data)
                     st.download_button(
-                        label="📄 Download PDF Report",
+                        label="Download PDF Report",
                         data=pdf_bytes,
                         file_name="automl_classification_report.pdf",
                         mime="application/pdf",
@@ -1272,13 +1304,13 @@ def main():
                     st.info("Try installing fpdf: pip install fpdf")
             
             with col2:
-                st.write("**🌐 Download HTML Report**")
+                st.write("Download HTML Report")
                 st.caption("Interactive HTML report for web viewing")
                 
                 try:
                     html_content = generate_html_report(**report_data)
                     st.download_button(
-                        label="🌐 Download HTML Report",
+                        label="Download HTML Report",
                         data=html_content,
                         file_name="automl_classification_report.html",
                         mime="text/html",
@@ -1290,7 +1322,7 @@ def main():
             st.markdown("---")
             
             # Best Model Details
-            st.subheader("🎯 Best Model Details")
+            st.subheader("Best Model Details")
             
             if best_model_name and best_result:
                 col1, col2 = st.columns(2)
@@ -1317,45 +1349,46 @@ def main():
                 with col2:
                     if best_result.get('confusion_matrix') is not None:
                         st.write("**Confusion Matrix:**")
-                        fig, ax = plt.subplots(figsize=(6, 4))
                         cm = best_result['confusion_matrix']
-                        sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax)
-                        ax.set_xlabel('Predicted')
-                        ax.set_ylabel('Actual')
-                        ax.set_title(f'{best_model_name} - Confusion Matrix')
-                        st.pyplot(fig)
-                        plt.close()
+                        fig = px.imshow(
+                            cm,
+                            text_auto=True,
+                            color_continuous_scale='Blues',
+                            labels=dict(x="Predicted", y="Actual", color="Count"),
+                            title=f'{best_model_name} - Confusion Matrix'
+                        )
+                        st.plotly_chart(fig, use_container_width=True)
             
             st.markdown("---")
             
             # Recommendations
-            st.subheader("💡 Recommendations")
+            st.subheader("Recommendations")
             
             if best_model_name and best_result:
                 f1 = best_result.get('f1_score', 0)
                 
                 if f1 >= 0.9:
-                    st.success("🌟 **Excellent Performance!** The model is ready for deployment.")
+                    st.success("Excellent Performance! The model is ready for deployment.")
                     recommendation = "The model shows excellent predictive performance. Consider deploying with monitoring."
                 elif f1 >= 0.8:
-                    st.info("✅ **Good Performance!** The model can be deployed with monitoring.")
+                    st.info("Good Performance! The model can be deployed with monitoring.")
                     recommendation = "The model shows good performance. Deploy with regular monitoring for drift."
                 elif f1 >= 0.7:
-                    st.warning("⚠️ **Acceptable Performance.** Consider improvements before deployment.")
+                    st.warning("Acceptable Performance. Consider improvements before deployment.")
                     recommendation = "The model shows acceptable performance. Consider feature engineering or collecting more data."
                 else:
-                    st.error("❌ **Performance Needs Improvement.** Review data and features.")
+                    st.error("Performance Needs Improvement. Review data and features.")
                     recommendation = "The model performance is below expectations. Review data quality, features, and consider alternative approaches."
                 
                 st.write(recommendation)
                 
                 st.write("**Next Steps:**")
                 st.markdown("""
-                1. ✅ Validate the model on new, unseen data
-                2. 📊 Monitor model performance in production
-                3. 🔄 Consider periodic retraining with new data
-                4. 📝 Document model decisions for stakeholders
-                5. 🔒 Implement appropriate model governance
+                1. Validate the model on new, unseen data
+                2. Monitor model performance in production
+                3. Consider periodic retraining with new data
+                4. Document model decisions for stakeholders
+                5. Implement appropriate model governance
                 """)
 
 if __name__ == "__main__":
