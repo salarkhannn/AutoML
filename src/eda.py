@@ -1,8 +1,8 @@
 import pandas as pd
-import seaborn as sns
-import matplotlib.pyplot as plt
 import streamlit as st
 import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
 
 def show_basic_info(df):
     """
@@ -29,11 +29,15 @@ def analyze_missing_values(df):
     
     if not missing_df.empty:
         st.dataframe(missing_df)
-        fig, ax = plt.subplots(figsize=(10, 4))
-        sns.barplot(x=missing_df.index, y=missing_df["Percentage"], ax=ax)
-        plt.xticks(rotation=45)
-        plt.title("Missing Values Percentage per Column")
-        st.pyplot(fig)
+        fig = px.bar(
+            missing_df, 
+            x=missing_df.index, 
+            y="Percentage",
+            title="Missing Values Percentage per Column",
+            labels={'x': 'Column', 'Percentage': 'Missing %'}
+        )
+        fig.update_layout(xaxis_tickangle=-45)
+        st.plotly_chart(fig, use_container_width=True)
     else:
         st.success("No missing values found!")
 
@@ -69,9 +73,16 @@ def plot_correlation(df):
     st.write("### Correlation Heatmap")
     numerical_df = df.select_dtypes(include=[np.number])
     if not numerical_df.empty:
-        fig, ax = plt.subplots(figsize=(10, 8))
-        sns.heatmap(numerical_df.corr(), annot=True, cmap="coolwarm", fmt=".2f", ax=ax)
-        st.pyplot(fig)
+        corr_matrix = numerical_df.corr()
+        fig = px.imshow(
+            corr_matrix,
+            text_auto='.2f',
+            color_continuous_scale='RdBu_r',
+            aspect='auto',
+            title='Correlation Heatmap'
+        )
+        fig.update_layout(height=600)
+        st.plotly_chart(fig, use_container_width=True)
     else:
         st.info("Not enough numerical columns for correlation heatmap.")
 
@@ -83,9 +94,15 @@ def plot_distributions(df):
     numerical_cols = df.select_dtypes(include=[np.number]).columns
     if len(numerical_cols) > 0:
         col_to_plot = st.selectbox("Select Numerical Column to Visualize", numerical_cols, key="num_dist")
-        fig, ax = plt.subplots()
-        sns.histplot(df[col_to_plot], kde=True, ax=ax)
-        st.pyplot(fig)
+        fig = px.histogram(
+            df, 
+            x=col_to_plot, 
+            marginal='box',
+            title=f'Distribution of {col_to_plot}',
+            nbins=30
+        )
+        fig.update_traces(marker_line_width=1, marker_line_color='white')
+        st.plotly_chart(fig, use_container_width=True)
 
 def plot_categorical_distributions(df):
     """
@@ -95,9 +112,15 @@ def plot_categorical_distributions(df):
     categorical_cols = df.select_dtypes(include=['object', 'category']).columns
     if len(categorical_cols) > 0:
         col_to_plot = st.selectbox("Select Categorical Column to Visualize", categorical_cols, key="cat_dist")
-        fig, ax = plt.subplots()
-        sns.countplot(y=df[col_to_plot], order=df[col_to_plot].value_counts().index, ax=ax)
-        st.pyplot(fig)
+        value_counts = df[col_to_plot].value_counts()
+        fig = px.bar(
+            x=value_counts.values,
+            y=value_counts.index,
+            orientation='h',
+            title=f'Distribution of {col_to_plot}',
+            labels={'x': 'Count', 'y': col_to_plot}
+        )
+        st.plotly_chart(fig, use_container_width=True)
 
 def show_class_distribution(df, target_col):
     """
@@ -105,7 +128,12 @@ def show_class_distribution(df, target_col):
     """
     if target_col in df.columns:
         st.write(f"### Class Distribution for Target: '{target_col}'")
-        fig, ax = plt.subplots()
-        sns.countplot(x=df[target_col], ax=ax)
-        st.pyplot(fig)
+        value_counts = df[target_col].value_counts()
+        fig = px.bar(
+            x=value_counts.index,
+            y=value_counts.values,
+            title=f'Class Distribution for {target_col}',
+            labels={'x': target_col, 'y': 'Count'}
+        )
+        st.plotly_chart(fig, use_container_width=True)
         st.write(df[target_col].value_counts(normalize=True))
