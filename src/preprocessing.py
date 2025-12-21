@@ -308,7 +308,7 @@ def split_data(df: pd.DataFrame, target_col: str, test_size: float = 0.2, random
     # Handle categorical target
     if y.dtype == 'object' or str(y.dtype) == 'category':
         le = LabelEncoder()
-        y = le.fit_transform(y)
+        y = pd.Series(le.fit_transform(y))
 
     stratify = y if y.nunique() > 1 and y.value_counts().min() > 1 else None
     return train_test_split(X, y, test_size=test_size, random_state=random_state, stratify=stratify)

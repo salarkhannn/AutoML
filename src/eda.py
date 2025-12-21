@@ -1,8 +1,9 @@
 import pandas as pd
-import seaborn as sns
-import matplotlib.pyplot as plt
 import streamlit as st
 import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 def show_basic_info(df):
     """
@@ -19,7 +20,7 @@ def show_basic_info(df):
 
 def analyze_missing_values(df):
     """
-    Calculates and displays missing values.
+    Calculates and displays missing values with an interactive bar chart.
     """
     st.write("### Missing Values Analysis")
     missing = df.isnull().sum()
@@ -29,11 +30,23 @@ def analyze_missing_values(df):
     
     if not missing_df.empty:
         st.dataframe(missing_df)
-        fig, ax = plt.subplots(figsize=(10, 4))
-        sns.barplot(x=missing_df.index, y=missing_df["Percentage"], ax=ax)
-        plt.xticks(rotation=45)
-        plt.title("Missing Values Percentage per Column")
-        st.pyplot(fig)
+        
+        fig = px.bar(
+            missing_df.reset_index(),
+            x='index',
+            y='Percentage',
+            title='Missing Values Percentage per Column',
+            labels={'index': 'Column', 'Percentage': 'Missing %'},
+            color='Percentage',
+            color_continuous_scale='Reds'
+        )
+        fig.update_layout(
+            xaxis_tickangle=-45,
+            showlegend=False,
+            template='plotly_dark',
+            height=400
+        )
+        st.plotly_chart(fig, use_container_width=True)
     else:
         st.success("No missing values found!")
 
@@ -64,48 +77,111 @@ def detect_outliers(df):
 
 def plot_correlation(df):
     """
-    Plots correlation heatmap for numerical columns.
+    Plots interactive correlation heatmap for numerical columns.
     """
     st.write("### Correlation Heatmap")
     numerical_df = df.select_dtypes(include=[np.number])
     if not numerical_df.empty:
-        fig, ax = plt.subplots(figsize=(10, 8))
-        sns.heatmap(numerical_df.corr(), annot=True, cmap="coolwarm", fmt=".2f", ax=ax)
-        st.pyplot(fig)
+        corr_matrix = numerical_df.corr()
+        
+        fig = go.Figure(data=go.Heatmap(
+            z=corr_matrix.values,
+            x=corr_matrix.columns.tolist(),
+            y=corr_matrix.columns.tolist(),
+            colorscale='RdBu_r',
+            zmin=-1,
+            zmax=1,
+            text=np.round(corr_matrix.values, 2),
+            texttemplate='%{text}',
+            textfont={"size": 10},
+            hovertemplate='%{x} vs %{y}<br>Correlation: %{z:.3f}<extra></extra>'
+        ))
+        
+        fig.update_layout(
+            title='Correlation Matrix',
+            template='plotly_dark',
+            height=600,
+            xaxis_tickangle=-45
+        )
+        st.plotly_chart(fig, use_container_width=True)
     else:
         st.info("Not enough numerical columns for correlation heatmap.")
 
 def plot_distributions(df):
     """
-    Plots histograms for numerical columns.
+    Plots interactive histograms for numerical columns.
     """
     st.write("### Numerical Distributions")
     numerical_cols = df.select_dtypes(include=[np.number]).columns
     if len(numerical_cols) > 0:
         col_to_plot = st.selectbox("Select Numerical Column to Visualize", numerical_cols, key="num_dist")
-        fig, ax = plt.subplots()
-        sns.histplot(df[col_to_plot], kde=True, ax=ax)
-        st.pyplot(fig)
+        
+        fig = px.histogram(
+            df,
+            x=col_to_plot,
+            marginal="box",
+            title=f'Distribution of {col_to_plot}',
+            labels={col_to_plot: col_to_plot},
+            color_discrete_sequence=['#667eea']
+        )
+        fig.update_layout(
+            template='plotly_dark',
+            height=450,
+            showlegend=False
+        )
+        st.plotly_chart(fig, use_container_width=True)
 
 def plot_categorical_distributions(df):
     """
-    Plots bar charts for categorical columns.
+    Plots interactive bar charts for categorical columns.
     """
     st.write("### Categorical Distributions")
     categorical_cols = df.select_dtypes(include=['object', 'category']).columns
     if len(categorical_cols) > 0:
         col_to_plot = st.selectbox("Select Categorical Column to Visualize", categorical_cols, key="cat_dist")
-        fig, ax = plt.subplots()
-        sns.countplot(y=df[col_to_plot], order=df[col_to_plot].value_counts().index, ax=ax)
-        st.pyplot(fig)
+        
+        value_counts = df[col_to_plot].value_counts().reset_index()
+        value_counts.columns = [col_to_plot, 'Count']
+        
+        fig = px.bar(
+            value_counts,
+            y=col_to_plot,
+            x='Count',
+            orientation='h',
+            title=f'Distribution of {col_to_plot}',
+            color='Count',
+            color_continuous_scale='Viridis'
+        )
+        fig.update_layout(
+            template='plotly_dark',
+            height=max(300, len(value_counts) * 25),
+            showlegend=False
+        )
+        st.plotly_chart(fig, use_container_width=True)
 
 def show_class_distribution(df, target_col):
     """
-    Displays class distribution for the target variable.
+    Displays interactive class distribution for the target variable.
     """
     if target_col in df.columns:
         st.write(f"### Class Distribution for Target: '{target_col}'")
-        fig, ax = plt.subplots()
-        sns.countplot(x=df[target_col], ax=ax)
-        st.pyplot(fig)
+        
+        value_counts = df[target_col].value_counts().reset_index()
+        value_counts.columns = [target_col, 'Count']
+        
+        fig = px.bar(
+            value_counts,
+            x=target_col,
+            y='Count',
+            title=f'Class Distribution: {target_col}',
+            color=target_col,
+            color_discrete_sequence=px.colors.qualitative.Set2
+        )
+        fig.update_layout(
+            template='plotly_dark',
+            height=400,
+            showlegend=False
+        )
+        st.plotly_chart(fig, use_container_width=True)
+        
         st.write(df[target_col].value_counts(normalize=True))
