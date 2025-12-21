@@ -8,7 +8,9 @@ from src.data_loader import load_csv
 from src.eda import (
     show_basic_info, analyze_missing_values, detect_outliers, 
     plot_correlation, plot_distributions, plot_categorical_distributions,
-    show_class_distribution
+    show_class_distribution, plot_pairplot, plot_boxplots, plot_violin,
+    plot_feature_importance_preview, plot_scatter_with_target, 
+    plot_data_overview, plot_missing_heatmap
 )
 from src.preprocessing import (
     detect_issues, clean_data, apply_scaling, apply_encoding, 
@@ -34,28 +36,72 @@ def main():
     # Custom CSS for professional styling
     st.markdown("""
         <style>
-        .main {
-            background-color: #f8f9fa;
+        /* Main content area - light background */
+        .main .block-container {
+            background-color: #ffffff;
+            padding: 2rem;
         }
-        h1, h2, h3 {
+        
+        /* Headers in main content */
+        .main h1, .main h2, .main h3 {
             font-family: 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-            color: #1e293b;
+            color: #1e293b !important;
             font-weight: 600;
         }
+        
+        /* Buttons */
         .stButton>button {
             border-radius: 6px;
             font-weight: 500;
             text-transform: none;
         }
-        .stMetric {
-            background-color: white;
+        
+        /* Metrics styling */
+        [data-testid="stMetric"] {
+            background-color: #f8f9fa;
             padding: 1rem;
             border-radius: 8px;
             border: 1px solid #e2e8f0;
-            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
         }
-        .css-1d391kg {
-            padding-top: 1rem;
+        [data-testid="stMetricLabel"] {
+            color: #475569 !important;
+        }
+        [data-testid="stMetricValue"] {
+            color: #1e293b !important;
+        }
+        
+        /* Main content text */
+        .main p, .main span, .main li {
+            color: #374151 !important;
+        }
+        
+        /* Subheaders in main content */
+        .main [data-testid="stSubheader"] {
+            color: #1e293b !important;
+        }
+        
+        /* Expander styling */
+        .main .streamlit-expanderHeader {
+            color: #1e293b !important;
+            background-color: #f8f9fa;
+        }
+        
+        /* Dataframe text */
+        .main .stDataFrame {
+            color: #1e293b !important;
+        }
+        
+        /* Custom info/success/warning boxes - keep their default colors */
+        .stAlert {
+            border-radius: 8px;
+        }
+        
+        /* Ensure sidebar keeps its original styling */
+        [data-testid="stSidebar"] {
+            background-color: #262730;
+        }
+        [data-testid="stSidebar"] * {
+            color: inherit;
         }
         </style>
     """, unsafe_allow_html=True)
@@ -217,23 +263,76 @@ def main():
             # Store EDA summary in session state
             st.session_state['eda_summary'] = eda_summary
             
-            tab1, tab2, tab3, tab4 = st.tabs(["Missing Values", "Outliers", "Correlation", "Visualizations"])
+            # Get target column for visualizations
+            target_col = st.session_state.get('target_col')
+            
+            tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+                " Overview", 
+                " Missing Values", 
+                " Distributions", 
+                " Correlations",
+                " Advanced Plots",
+                " Target Analysis"
+            ])
             
             with tab1:
-                analyze_missing_values(df)
+                plot_data_overview(df)
+                st.markdown("---")
+                show_basic_info(df)
             
             with tab2:
-                detect_outliers(df)
+                analyze_missing_values(df)
+                st.markdown("---")
+                plot_missing_heatmap(df)
             
             with tab3:
-                plot_correlation(df)
-            
-            with tab4:
                 col1, col2 = st.columns(2)
                 with col1:
                     plot_distributions(df)
                 with col2:
                     plot_categorical_distributions(df)
+                st.markdown("---")
+                detect_outliers(df)
+            
+            with tab4:
+                plot_correlation(df)
+                st.markdown("---")
+                if target_col:
+                    plot_feature_importance_preview(df, target_col)
+                else:
+                    st.info("Select a target column in 'Upload & Data Info' to see feature relevance.")
+            
+            with tab5:
+                viz_type = st.radio(
+                    "Select visualization type:",
+                    ["Scatter Plot", "Box Plot", "Violin Plot", "Pairplot"],
+                    horizontal=True
+                )
+                
+                if viz_type == "Scatter Plot":
+                    plot_scatter_with_target(df, target_col)
+                elif viz_type == "Box Plot":
+                    plot_boxplots(df, target_col)
+                elif viz_type == "Violin Plot":
+                    plot_violin(df, target_col)
+                elif viz_type == "Pairplot":
+                    plot_pairplot(df, target_col)
+            
+            with tab6:
+                if target_col:
+                    show_class_distribution(df, target_col)
+                    st.markdown("---")
+                    # Show target vs features summary
+                    st.write("### Target Variable Summary")
+                    col1, col2 = st.columns(2)
+                    with col1:
+                        st.write("**Value Counts:**")
+                        st.dataframe(df[target_col].value_counts().to_frame("Count"))
+                    with col2:
+                        st.write("**Proportions:**")
+                        st.dataframe(df[target_col].value_counts(normalize=True).round(3).to_frame("Proportion"))
+                else:
+                    st.warning("Please select a target column in 'Upload & Data Info' section to see target analysis.")
         else:
             st.warning("Please upload a dataset first in the 'Upload & Data Info' section.")
 
@@ -1501,7 +1600,7 @@ def main():
                         if role == 'user':
                             # User message - right aligned
                             st.markdown(
-                                f'<div style="text-align: right; margin: 10px 0; padding: 10px; background-color: #e3f2fd; border-radius: 10px; margin-left: 20%;">'
+                                f'<div style="text-align: right; margin: 10px 0; padding: 10px; background-color: #e3f2fd; color: #1e293b; border-radius: 10px; margin-left: 20%;">'
                                 f'<strong>You:</strong> {content}'
                                 f'</div>',
                                 unsafe_allow_html=True
@@ -1509,7 +1608,7 @@ def main():
                         else:
                             # Assistant message - left aligned
                             st.markdown(
-                                f'<div style="text-align: left; margin: 10px 0; padding: 10px; background-color: #f5f5f5; border-radius: 10px; margin-right: 20%;">'
+                                f'<div style="text-align: left; margin: 10px 0; padding: 10px; background-color: #f5f5f5; color: #1e293b; border-radius: 10px; margin-right: 20%;">'
                                 f'<strong>AI Assistant:</strong>'
                                 f'</div>',
                                 unsafe_allow_html=True
