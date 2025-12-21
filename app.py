@@ -1126,19 +1126,26 @@ def main():
                 
                 with col1:
                     # Bar chart of F1 scores
-                    models_sorted = results_df.sort_values('F1-Score', ascending=True)
-                    colors = ['green' if m == best_name else 'steelblue' for m in models_sorted['Model']]
-                    fig = px.bar(
-                        x=models_sorted['F1-Score'],
-                        y=models_sorted['Model'],
+                    models_sorted = results_df.sort_values('F1-Score', ascending=True).reset_index(drop=True)
+                    
+                    # Create color list based on whether it's the best model
+                    bar_colors = ['green' if m == best_name else 'steelblue' for m in models_sorted['Model']]
+                    
+                    fig = go.Figure(go.Bar(
+                        x=models_sorted['F1-Score'].tolist(),
+                        y=models_sorted['Model'].tolist(),
                         orientation='h',
+                        marker_color=bar_colors,
+                        text=[f"{v:.3f}" for v in models_sorted['F1-Score']],
+                        textposition='outside'
+                    ))
+                    fig.update_layout(
                         title='Model Comparison by F1-Score',
-                        labels={'x': 'F1-Score', 'y': 'Model'},
-                        color=models_sorted['Model'],
-                        color_discrete_map={best_name: 'green'},
+                        xaxis_title='F1-Score',
+                        yaxis_title='Model',
+                        xaxis=dict(range=[0, 1]),
+                        showlegend=False
                     )
-                    fig.update_layout(showlegend=False, xaxis=dict(range=[0, 1]))
-                    fig.update_traces(text=models_sorted['F1-Score'].round(3), textposition='outside')
                     st.plotly_chart(fig, use_container_width=True)
                 
                 with col2:
@@ -1273,22 +1280,26 @@ def main():
                 col1, col2 = st.columns(2)
                 
                 with col1:
-                    models_sorted = results_df.sort_values('F1-Score', ascending=True)
-                    colors = ['#27ae60' if m == best_model_name else '#3498db' for m in models_sorted['Model']]
+                    models_sorted = results_df.sort_values('F1-Score', ascending=True).reset_index(drop=True)
                     
-                    fig = px.bar(
-                        x=models_sorted['F1-Score'],
-                        y=models_sorted['Model'],
+                    # Create color list based on whether it's the best model
+                    bar_colors = ['#27ae60' if m == best_model_name else '#3498db' for m in models_sorted['Model']]
+                    
+                    fig = go.Figure(go.Bar(
+                        x=models_sorted['F1-Score'].tolist(),
+                        y=models_sorted['Model'].tolist(),
                         orientation='h',
-                        title='Model Ranking by F1-Score',
-                        labels={'x': 'F1-Score', 'y': 'Model'}
-                    )
-                    fig.update_traces(
-                        marker_color=[colors[i] for i in range(len(colors))],
-                        text=models_sorted['F1-Score'].round(3),
+                        marker_color=bar_colors,
+                        text=[f"{v:.3f}" for v in models_sorted['F1-Score']],
                         textposition='outside'
+                    ))
+                    fig.update_layout(
+                        title='Model Ranking by F1-Score',
+                        xaxis_title='F1-Score',
+                        yaxis_title='Model',
+                        xaxis=dict(range=[0, 1]),
+                        showlegend=False
                     )
-                    fig.update_layout(showlegend=False, xaxis=dict(range=[0, 1]))
                     st.plotly_chart(fig, use_container_width=True)
                 
                 with col2:
