@@ -21,6 +21,7 @@ from src.models import (
 from src.report import (
     generate_pdf_report, generate_html_report, get_report_data_from_session
 )
+from src.chat import get_chat_assistant
 
 def main():
     st.set_page_config(page_title="AutoML Classification", page_icon="⚙️", layout="wide")
@@ -29,7 +30,7 @@ def main():
     
     # Sidebar for navigation
     st.sidebar.title("Navigation")
-    options = st.sidebar.radio("Go to", ["Upload & Info", "EDA", "Preprocessing", "Modeling", "Results"])
+    options = st.sidebar.radio("Go to", ["Upload & Info", "EDA", "Preprocessing", "Modeling", "Results", "Data Insights Chat"])
 
     if options == "Upload & Info":
         st.header("Load Dataset")
@@ -1390,6 +1391,170 @@ def main():
                 4. Document model decisions for stakeholders
                 5. Implement appropriate model governance
                 """)
+
+    elif options == "Data Insights Chat":
+        st.header("💬 Data Insights Chat")
+        st.caption("Ask questions about your dataset and request visualizations using natural language")
+        
+        # Check if dataset is loaded
+        if 'df' not in st.session_state:
+            st.warning("⚠️ Please upload a dataset first in the 'Upload & Info' section.")
+            st.info("""
+            ### How to get started:
+            1. Go to **Upload & Info** section
+            2. Upload a CSV file or load the sample dataset
+            3. Return here to start analyzing your data with AI!
+            
+            ### What you can do with Data Insights Chat:
+            - Ask questions about your dataset (e.g., "What columns do I have?")
+            - Request visualizations (e.g., "Show me a correlation heatmap")
+            - Get statistical insights (e.g., "Which features have missing values?")
+            - Analyze relationships (e.g., "Compare feature X vs Y")
+            """)
+        else:
+            df = st.session_state['df']
+            
+            # Initialize chat assistant
+            if 'chat_assistant' not in st.session_state:
+                assistant = get_chat_assistant()
+                if isinstance(assistant, tuple):  # Error occurred
+                    st.error(f"❌ Failed to initialize chat assistant: {assistant[1]}")
+                    st.info("Please ensure GROQ_API_KEY is set in your .env file")
+                    st.stop()
+                st.session_state['chat_assistant'] = assistant
+            
+            # Initialize chat history
+            if 'chat_history' not in st.session_state:
+                st.session_state['chat_history'] = []
+            
+            # Initialize dataset context
+            if 'dataset_context' not in st.session_state or st.session_state.get('last_df_shape') != df.shape:
+                st.session_state['dataset_context'] = st.session_state['chat_assistant'].prepare_dataset_context(df)
+                st.session_state['last_df_shape'] = df.shape
+            
+            # Clear chat button
+            col1, col2, col3 = st.columns([1, 1, 4])
+            with col1:
+                if st.button("🗑️ Clear Chat", use_container_width=True):
+                    st.session_state['chat_history'] = []
+                    st.rerun()
+            
+            with col2:
+                if st.button("ℹ️ Dataset Info", use_container_width=True):
+                    with st.expander("Dataset Context", expanded=True):
+                        st.code(st.session_state['dataset_context'], language="text")
+            
+            # Display chat history
+            st.markdown("---")
+            
+            if len(st.session_state['chat_history']) == 0:
+                st.info("👋 **Welcome!** I'm your AI data analysis assistant. Ask me anything about your dataset!")
+                st.markdown("""
+                **Try asking:**
+                - "What are the columns in this dataset?"
+                - "Show me a correlation heatmap"
+                - "What's the distribution of [column_name]?"
+                - "Which columns have missing values?"
+                - "Create a scatter plot of X vs Y"
+                """)
+            else:
+                # Create a container for chat messages
+                chat_container = st.container()
+                
+                with chat_container:
+                    for i, message in enumerate(st.session_state['chat_history']):
+                        role = message['role']
+                        content = message['content']
+                        
+                        if role == 'user':
+                            # User message - right aligned
+                            st.markdown(
+                                f'<div style="text-align: right; margin: 10px 0; padding: 10px; background-color: #e3f2fd; border-radius: 10px; margin-left: 20%;">'
+                                f'<strong>You:</strong> {content}'
+                                f'</div>',
+                                unsafe_allow_html=True
+                            )
+                        else:
+                            # Assistant message - left aligned
+                            st.markdown(
+                                f'<div style="text-align: left; margin: 10px 0; padding: 10px; background-color: #f5f5f5; border-radius: 10px; margin-right: 20%;">'
+                                f'<strong>AI Assistant:</strong>'
+                                f'</div>',
+                                unsafe_allow_html=True
+                            )
+                            
+                            # Extract and display code blocks separately
+                            code_blocks = st.session_state['chat_assistant'].extract_code_from_response(content)
+                            
+                            # Display the text content (without code blocks)
+                            text_content = content
+                            for code in code_blocks:
+                                text_content = text_content.replace(f'```python\n{code}```', '')
+                            
+                            if text_content.strip():
+                                st.markdown(text_content)
+                            
+                            # Execute and display visualizations
+                            if code_blocks:
+                                for j, code in enumerate(code_blocks):
+                                    with st.expander("📊 View Code", expanded=False):
+                                        st.code(code, language="python")
+                                    
+                                    # Try to execute the code
+                                    success, result = st.session_state['chat_assistant'].execute_visualization_code(code, df)
+                                    
+                                    if success:
+                                        st.plotly_chart(result, use_container_width=True)
+                                    else:
+                                        st.error(f"Failed to generate visualization: {result}")
+                            
+                            st.markdown("<br>", unsafe_allow_html=True)
+            
+            # Chat input at the bottom
+            st.markdown("---")
+            
+            # Use a form for better UX
+            with st.form(key="chat_form", clear_on_submit=True):
+                col1, col2 = st.columns([5, 1])
+                
+                with col1:
+                    user_input = st.text_input(
+                        "Ask a question or request a visualization:",
+                        placeholder="e.g., Show me the distribution of age column",
+                        label_visibility="collapsed"
+                    )
+                
+                with col2:
+                    submit_button = st.form_submit_button("Send 📤", use_container_width=True)
+                
+                if submit_button and user_input:
+                    # Add user message to history
+                    st.session_state['chat_history'].append({
+                        'role': 'user',
+                        'content': user_input
+                    })
+                    
+                    # Get AI response
+                    with st.spinner("🤔 Thinking..."):
+                        try:
+                            response = st.session_state['chat_assistant'].chat(
+                                user_input,
+                                st.session_state['chat_history'][:-1],  # Exclude the just-added user message
+                                st.session_state['dataset_context']
+                            )
+                            
+                            # Add assistant response to history
+                            st.session_state['chat_history'].append({
+                                'role': 'assistant',
+                                'content': response
+                            })
+                            
+                            st.rerun()
+                            
+                        except Exception as e:
+                            st.error(f"❌ Error: {str(e)}")
+                            # Remove the user message if there was an error
+                            st.session_state['chat_history'].pop()
 
 if __name__ == "__main__":
     main()
