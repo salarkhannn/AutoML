@@ -200,6 +200,8 @@ Be concise, clear, and helpful. Reference actual data from the dataset in your r
                 'px': px,
                 'go': go,
                 'df': df,
+                # Mock show to prevent new tabs
+                'show': lambda *args, **kwargs: None, 
                 '__builtins__': {
                     'range': range,
                     'len': len,

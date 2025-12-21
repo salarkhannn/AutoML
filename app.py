@@ -1701,8 +1701,8 @@ def main():
                         unsafe_allow_html=True
                     )
                 else:
-                    # Assistant message - no emoji avatar
-                    with st.chat_message("assistant"):
+                    # Assistant message - no emoji avatar, clean text
+                    with st.container():
                         # Extract and display code blocks separately
                         code_blocks = st.session_state['chat_assistant'].extract_code_from_response(content)
                         
@@ -1747,7 +1747,7 @@ def main():
                 )
                 
                 # Generate and display assistant response
-                with st.chat_message("assistant"):
+                with st.container():
                     with st.spinner("Thinking..."):
                         try:
                             response = st.session_state['chat_assistant'].chat(
@@ -1762,9 +1762,7 @@ def main():
                                 "content": response
                             })
                             
-                            # Rerun to update the UI with proper formatting from the loop above
-                            # (This ensures the code blocks and charts are rendered correctly using the main loop logic 
-                            # which handles the parsing, rather than duplicating all that rendering logic here)
+                            # Rerun to update the UI
                             st.rerun()
                             
                         except Exception as e:
