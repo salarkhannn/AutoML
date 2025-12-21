@@ -28,7 +28,7 @@ from src.chat import get_chat_assistant
 def main():
     st.set_page_config(
         page_title="AutoML Classification Platform",
-        page_icon="🎯",
+        page_icon="🤖",
         layout="wide",
         initial_sidebar_state="expanded"
     )
@@ -1137,13 +1137,14 @@ def main():
                         orientation='h',
                         marker_color=bar_colors,
                         text=[f"{v:.3f}" for v in models_sorted['F1-Score']],
-                        textposition='outside'
+                        textposition='outside',
+                        textfont=dict(size=12)
                     ))
                     fig.update_layout(
                         title='Model Comparison by F1-Score',
                         xaxis_title='F1-Score',
                         yaxis_title='Model',
-                        xaxis=dict(range=[0, 1]),
+                        xaxis=dict(range=[0, min(1.1, max(models_sorted['F1-Score']) + 0.15)]),
                         showlegend=False
                     )
                     st.plotly_chart(fig, use_container_width=True)
@@ -1291,13 +1292,14 @@ def main():
                         orientation='h',
                         marker_color=bar_colors,
                         text=[f"{v:.3f}" for v in models_sorted['F1-Score']],
-                        textposition='outside'
+                        textposition='outside',
+                        textfont=dict(size=12)
                     ))
                     fig.update_layout(
                         title='Model Ranking by F1-Score',
                         xaxis_title='F1-Score',
                         yaxis_title='Model',
-                        xaxis=dict(range=[0, 1]),
+                        xaxis=dict(range=[0, min(1.1, max(models_sorted['F1-Score']) + 0.15)]),
                         showlegend=False
                     )
                     st.plotly_chart(fig, use_container_width=True)
