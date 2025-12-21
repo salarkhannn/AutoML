@@ -60,10 +60,8 @@ def main():
         </style>
     """, unsafe_allow_html=True)
     
-    st.title("AutoML System for Classification")
-    
     # Sidebar for navigation
-    st.sidebar.title("Navigation")
+    st.sidebar.title("AutoML")
     options = st.sidebar.radio(
         "Navigate to:", 
         ["Upload & Data Info", "Exploratory Analysis", "Data Preprocessing", "Model Training", "Results & Reports", "Data Insights Chat"]
@@ -1425,8 +1423,58 @@ def main():
                 """)
 
     elif options == "Data Insights Chat":
-        st.header("Data Insights Chat")
-        st.caption("Ask questions about your dataset and request visualizations using natural language")
+        # Custom CSS for chat interface
+        st.markdown("""
+        <style>
+        /* Center the title */
+        .chat-title {
+            text-align: center;
+            font-size: 3rem;
+            font-weight: 700;
+            color: #1e293b;
+            margin-bottom: 2rem;
+        }
+        
+        /* Remove border from text input and style it */
+        div[data-testid="stTextInput"] > div > div {
+            border: none !important;
+            box-shadow: none !important;
+        }
+        
+        div[data-testid="stTextInput"] > div > div:focus-within {
+             box-shadow: none !important;
+        }
+        
+        /* Hide the label completely */
+        label[data-testid="stWidgetLabel"] {
+            display: none;
+        }
+        
+        /* Remove border from chat input (st.chat_input) */
+        div[data-testid="stChatInput"] {
+             background-color: transparent !important;
+        }
+
+        div[data-testid="stChatInput"] > div {
+             border: 2px solid #475569 !important; /* Dark grey border */
+             border-radius: 12px !important; /* Less rounded */
+             background-color: #1e293b !important; /* Dark background */
+             box-shadow: none !important;
+        }
+        
+        div[data-testid="stChatInput"] textarea {
+            background-color: transparent !important;
+            border: none !important;
+            color: #ffffff !important; /* White text */
+            caret-color: #ffffff !important;
+        }
+        
+        div[data-testid="stChatInput"] > div:focus-within {
+            border: none !important;
+            box-shadow: none !important;
+        }
+        </style>
+        """, unsafe_allow_html=True)
         
         # Check if dataset is loaded
         if 'df' not in st.session_state:
@@ -1464,33 +1512,58 @@ def main():
                 st.session_state['dataset_context'] = st.session_state['chat_assistant'].prepare_dataset_context(df)
                 st.session_state['last_df_shape'] = df.shape
             
-            # Clear chat button
-            col1, col2, col3 = st.columns([1, 1, 4])
-            with col1:
-                if st.button("Clear Chat", use_container_width=True):
-                    st.session_state['chat_history'] = []
-                    st.rerun()
-            
-            with col2:
-                if st.button("Dataset Info", use_container_width=True):
-                    with st.expander("Dataset Context", expanded=True):
-                        st.code(st.session_state['dataset_context'], language="text")
-            
-            # Display chat history
-            st.markdown("---")
+            # Chat Interface Logic
             
             if len(st.session_state['chat_history']) == 0:
-                st.info("Welcome! I'm your AI data analysis assistant. Ask me anything about your dataset.")
+                # Empty state - Centered Title
+                
+                # Vertical spacer to center content roughly in viewport
+                st.write("")
+                st.write("")
+                st.write("")
+                
+                # Centered Title
+                st.markdown('<h1 class="chat-title">Talk to your data</h1>', unsafe_allow_html=True)
+                
+                st.write("")
+                st.write("")
+                
+                # CSS to center the sticky chat input when in empty state
                 st.markdown("""
-                **Try asking:**
-                - "What are the columns in this dataset?"
-                - "Show me a correlation heatmap"
-                - "What's the distribution of [column_name]?"
-                - "Which columns have missing values?"
-                - "Create a scatter plot of X vs Y"
-                """)
+                <style>
+                div[data-testid="stChatInput"] {
+                    position: relative !important;
+                    margin-top: 10vh !important;
+                    width: 70% !important;
+                    margin-left: auto !important;
+                    margin-right: auto !important;
+                    bottom: auto !important;
+                    left: auto !important;
+                    transform: none !important;
+                }
+                
+                @media (max-width: 768px) {
+                    div[data-testid="stChatInput"] {
+                        width: 90% !important;
+                    }
+                }
+                </style>
+                """, unsafe_allow_html=True)
+            
             else:
-                # Create a container for chat messages
+                # Active Chat State
+                
+                # Title at top
+                st.header("Talk to your data")
+                
+                # Clear chat button
+                col1, col2 = st.columns([6, 1])
+                with col2:
+                    if st.button("Clear Chat", use_container_width=True):
+                        st.session_state['chat_history'] = []
+                        st.rerun()
+                
+                # Display chat history
                 chat_container = st.container()
                 
                 with chat_container:
@@ -1501,19 +1574,15 @@ def main():
                         if role == 'user':
                             # User message - right aligned
                             st.markdown(
-                                f'<div style="text-align: right; margin: 10px 0; padding: 10px; background-color: #e3f2fd; border-radius: 10px; margin-left: 20%;">'
-                                f'<strong>You:</strong> {content}'
+                                f'<div style="display: flex; justify-content: flex-end; margin: 10px 0;">'
+                                f'<div style="background-color: #1e293b; color: white; padding: 10px 15px; border-radius: 15px; max-width: 80%; text-align: left;">'
+                                f'{content}'
+                                f'</div>'
                                 f'</div>',
                                 unsafe_allow_html=True
                             )
                         else:
-                            # Assistant message - left aligned
-                            st.markdown(
-                                f'<div style="text-align: left; margin: 10px 0; padding: 10px; background-color: #f5f5f5; border-radius: 10px; margin-right: 20%;">'
-                                f'<strong>AI Assistant:</strong>'
-                                f'</div>',
-                                unsafe_allow_html=True
-                            )
+                            # Assistant message
                             
                             # Extract and display code blocks separately
                             code_blocks = st.session_state['chat_assistant'].extract_code_from_response(content)
@@ -1542,51 +1611,32 @@ def main():
                             
                             st.markdown("<br>", unsafe_allow_html=True)
             
-            # Chat input at the bottom
-            st.markdown("---")
-            
-            # Use a form for better UX
-            with st.form(key="chat_form", clear_on_submit=True):
-                col1, col2 = st.columns([5, 1])
+            # Input is always st.chat_input
+            if user_input := st.chat_input("Type a message..."):
+                st.session_state['chat_history'].append({
+                    'role': 'user',
+                    'content': user_input
+                })
                 
-                with col1:
-                    user_input = st.text_input(
-                        "Ask a question or request a visualization:",
-                        placeholder="e.g., Show me the distribution of age column",
-                        label_visibility="collapsed"
-                    )
-                
-                with col2:
-                    submit_button = st.form_submit_button("Send", use_container_width=True)
-                
-                if submit_button and user_input:
-                    # Add user message to history
-                    st.session_state['chat_history'].append({
-                        'role': 'user',
-                        'content': user_input
-                    })
-                    
-                    # Get AI response
-                    with st.spinner("Thinking..."):
-                        try:
-                            response = st.session_state['chat_assistant'].chat(
-                                user_input,
-                                st.session_state['chat_history'][:-1],  # Exclude the just-added user message
-                                st.session_state['dataset_context']
-                            )
-                            
-                            # Add assistant response to history
-                            st.session_state['chat_history'].append({
-                                'role': 'assistant',
-                                'content': response
-                            })
-                            
-                            st.rerun()
-                            
-                        except Exception as e:
-                            st.error(f"Error: {str(e)}")
-                            # Remove the user message if there was an error
-                            st.session_state['chat_history'].pop()
+                # Get AI response
+                with st.spinner("Thinking..."):
+                    try:
+                        response = st.session_state['chat_assistant'].chat(
+                            user_input,
+                            st.session_state['chat_history'][:-1],
+                            st.session_state['dataset_context']
+                        )
+                        
+                        st.session_state['chat_history'].append({
+                            'role': 'assistant',
+                            'content': response
+                        })
+                        
+                        st.rerun()
+                        
+                    except Exception as e:
+                        st.error(f"Error: {str(e)}")
+                        st.session_state['chat_history'].pop()
  
 if __name__ == "__main__":
     main()
