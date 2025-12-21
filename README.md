@@ -10,6 +10,28 @@ A comprehensive Streamlit-based Automated Machine Learning (AutoML) platform for
 
 ---
 
+## Screenshots
+
+### Data Upload & Overview
+![Dataset Overview](Screenshots/Dataset.png)
+
+### Exploratory Data Analysis
+![Exploratory Analysis](Screenshots/exploratory.png)
+
+### Data Preprocessing
+![Data Preprocessing](Screenshots/Data%20Preprocessing.png)
+
+### Model Training
+![Model Training](Screenshots/Model-Training.png)
+
+### Results & Reports
+![Results](Screenshots/results.png)
+
+### AI-Powered Data Insights
+![AI Assistant](Screenshots/AI%20assistant.png)
+
+---
+
 ## Features
 
 ### 1. Data Upload & Overview
